@@ -75,11 +75,22 @@ jobs:
             grep -m3 -E "Font family .* for font '(IBM Plex Sans Thai|Loma)'" "build/$name.log" || true
           done
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      # The logs upload on every run so a failed LaTeX build can be read without the job log.
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: specs-pdf-logs
+          path: |
+            build/*.log
+            build/*/*.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload PDFs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: specs-pdf
-          path: |
-            build/*.pdf
-            build/*.log
+          path: build/*.pdf
           retention-days: 14
           if-no-files-found: error
