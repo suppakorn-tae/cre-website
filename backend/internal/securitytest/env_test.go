@@ -94,7 +94,11 @@ func loadSpec(t *testing.T) *openapi3.T {
 }
 
 // newEnv builds the real router with production rate-limit defaults.
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { t.Helper(); return newEnvWith(t) }
+
+// newEnvWith is newEnv with options that change the router's dependencies
+// after the auth wiring (a mailer, a log sink, a file store).
+func newEnvWith(t *testing.T, opts ...func(*apihttp.Deps)) *env {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("integration test needs Docker")
@@ -111,12 +115,16 @@ func newEnv(t *testing.T) *env {
 	if err := d.WireAuth(db, cache); err != nil {
 		t.Fatal(err)
 	}
+	rd := apihttp.Deps{
+		Deps: d, Metrics: metrics.New(), Health: health.New(time.Second),
+		// Report requests need a store and a queue: stand-ins here.
+		FileStore: noStore{}, Enqueuer: noQueue{},
+	}
+	for _, o := range opts {
+		o(&rd)
+	}
 	e := &env{
-		h: apihttp.NewRouter(apihttp.Deps{
-			Deps: d, Metrics: metrics.New(), Health: health.New(time.Second),
-			// Report requests need a store and a queue: stand-ins here.
-			FileStore: noStore{}, Enqueuer: noQueue{},
-		}),
+		h:    apihttp.NewRouter(rd),
 		db:   db,
 		sess: d.Sessions,
 		spec: spec,
@@ -140,12 +148,16 @@ type req struct {
 	origin       string
 	body         string
 	addr         string // client address, for rate-limit tests
+	cookies      []*http.Cookie
 }
 
 const csrfToken = "0123456789abcdef0123456789abcdef"
 
 func (e *env) do(r req) *httptest.ResponseRecorder {
 	hr := httptest.NewRequest(r.method, origin+"/api/v1"+r.path, strings.NewReader(r.body))
+	for _, c := range r.cookies {
+		hr.AddCookie(c)
+	}
 	hr.RemoteAddr = "198.51.100.7:4000"
 	if r.addr != "" {
 		hr.RemoteAddr = r.addr + ":4000"
