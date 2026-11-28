@@ -195,6 +195,7 @@ func (h *registerHandler) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok, exp := h.sessions.Issue(acc.ID.String(), acc.SessionVersion, false)
+	middleware.SetLogAccount(r.Context(), acc.ID.String())
 	replaceSession(w, r, h.sessions, tok, exp, false)
 	terms := acc.TermsAcceptedAt
 	writeJSON(w, http.StatusCreated, api.AuthSession{

@@ -36,6 +36,7 @@ func Session(svc *session.Service) func(http.Handler) http.Handler {
 			p, err := svc.Authenticate(r.Context(), c.Value)
 			switch {
 			case err == nil:
+				SetLogAccount(r.Context(), p.AccountID)
 				ctx := context.WithValue(r.Context(), principalKey{}, p)
 				if p.Role == session.RoleAdmin {
 					// Admin services write audit rows from this context.
