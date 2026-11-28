@@ -11,9 +11,9 @@ The rules ASVS asks us to write down are in [`policies.md`](policies.md). The To
 | Status | Rows |
 | --- | ---: |
 | Pass | 121 |
-| &nbsp;&nbsp;of which Pass (code and test) | 97 |
+| &nbsp;&nbsp;of which Pass (code and test) | 99 |
 | &nbsp;&nbsp;of which Pass (absence) | 8 |
-| &nbsp;&nbsp;of which Pass (review) | 16 |
+| &nbsp;&nbsp;of which Pass (review) | 14 |
 | Fail | 10 |
 | N/A | 52 |
 | **Total** | **183** |
@@ -264,10 +264,10 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | V13.2.1 | Backend components authenticate to each other with individual accounts, not unchanging shared passwords | Fail | Valkey and Gotenberg take no authentication; Postgres, RustFS and SMTP use static passwords or keys. Isolation comes only from the internal network. Adding Valkey auth or per-service credentials changes `compose.yaml` and the deploy runbook: an infra decision. Comment on IO-287. |
 | V13.2.2 | Backend connections use least-privilege accounts | Fail | Postgres is least privilege: the api and worker use `cre_app`, which cannot change `audit_log` (`approle_test.go`, [deploy runbook][deploy-roles]). But the app uses the RustFS root keys and Valkey has no ACL, so a compromised api has full control of both. Same infra decision as V13.2.1. Comment on IO-287. |
 | V13.2.3 | Service credentials are not defaults | Pass | `deploy/init-env.sh` makes every secret at random and refuses an env file with a missing or placeholder secret ([init_env_test.sh][init-env-test]); `compose.yaml` stops when `APP_DB_PASSWORD` is unset. |
-| V13.2.4 | An allow list defines the external systems the app may reach | Pass (review) | Only the api (and the optional backup) are on `egress-net`; every other service is on the internal-only `private-net` ([compose.yaml][compose]; [architecture decisions][decisions-network]). The api reaches only the hosts in its config. No test inspects the compose networks. |
-| V13.2.5 | The server is configured with an allow list of where it may send requests or load files | Pass (review) | Same as V13.2.4: destinations come only from configuration, and the network limits who can reach the internet. |
+| V13.2.4 | An allow list defines the external systems the app may reach | Pass | Only the api (and the optional backup) are on `egress-net`; every other service is on the internal-only `private-net` ([architecture decisions][decisions-network]). [compose_test.sh][compose-test] renders the stacks and fails if another service reaches `egress-net`, if `private-net` is not internal, or if anything but Caddy publishes a port. The api reaches only the hosts in its config. |
+| V13.2.5 | The server is configured with an allow list of where it may send requests or load files | Pass | Same as V13.2.4: destinations come only from configuration, and the network rules checked by [compose_test.sh][compose-test] limit who can reach the internet. |
 | V13.3.1 | A secrets manager (vault) creates, stores and rotates backend secrets | Fail | Secrets live in a root-only env file on the host (mode 600, checked by `init-env.sh --check`); none are in the source or the images. There is no vault: choosing and running one is an infra decision. Comment on IO-287. |
-| V13.3.2 | Access to secrets follows least privilege | Pass (review) | Each container gets only its own variables ([compose.yaml][compose]): the worker has no `SESSION_SECRET`, SMTP or Google secrets, only `migrate` gets the owner database URL, and the env file is root-only. The shared RustFS root key is V13.2.2. No test reads the compose file. |
+| V13.3.2 | Access to secrets follows least privilege | Pass (review) | Each container gets only its own variables ([compose.yaml][compose]): the worker has no `SESSION_SECRET`, SMTP or Google secrets, only `migrate` gets the owner database URL, and the env file is root-only. The shared RustFS root key is V13.2.2. No test checks which variables each container gets. |
 | V13.4.2 | Debug modes are off in production | Pass (absence) | `APP_ENV` defaults to `production`, the web image is a production Next.js build, and the `(dev)` pages answer 404 in production ([(dev)/layout.tsx][dev-layout]). Check: `grep -rn "net/http/pprof" backend --include=*.go` finds nothing. |
 | V13.4.3 | No directory listings | Pass | Caddy has no `file_server`; `caddyfile_test.sh` checks it ([caddyfile_test.sh][caddy-test], added in [#322][pr322]). |
 | V13.4.4 | HTTP TRACE is not supported in production | Pass | Caddy answers `TRACE` and `TRACK` with 405. Before, they reached the apps: fixed in [#322][pr322] (checked in [caddyfile_test.sh][caddy-test]). |
@@ -306,13 +306,13 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | --- | --- | --- | --- |
 | V16.1.1 | A log inventory says what is logged at each layer, the format, where, who can read it and how long it is kept | Pass | [policies.md, Log inventory][policies-logs] (added in this change). |
 | V16.2.1 | Each log entry has when, where, who and what | Pass | The request line has time, request id, client IP, method, path, status and duration, and now the account id. Before, it had no "who": fixed in [#324][pr324] (`TestLoggerNamesTheAccount` in [base_test.go][base-test]). |
-| V16.2.2 | Log times are synchronised and in UTC or with an offset | Pass | `log/slog` writes RFC 3339 times with the zone offset; the containers run in UTC and take the host clock (`TestLoggerNamesTheAccount` checks the time field). |
+| V16.2.2 | Log times are synchronised and in UTC or with an offset | Pass | `log/slog` writes RFC 3339 times with the zone offset (`TestLoggerNamesTheAccount` checks the time field). Containers take the host clock, which the [deploy runbook][deploy-clock] keeps on NTP and checks at deploy. |
 | V16.2.3 | Logs go only to the documented destinations | Pass (review) | The api and worker write only to stdout (`log.New(os.Stdout, …)` in `cmd/api` and `cmd/worker`), as the [log inventory][policies-logs] says. Reviewed. |
 | V16.2.4 | Logs use a common format the log processor can read | Pass | JSON lines (`TestRequestIDInRecord` in [log_test.go][log-test]). |
 | V16.2.5 | Sensitive data is logged only as its protection level allows | Pass | `TestLogsCarryNoSecretsOrPersonalData` in [asvs_l2_test.go][l2-test] runs a full sign-up, sign-in, change, reset and log out at debug level and finds no e-mail, password, code, session or CSRF token in the logs. |
-| V16.3.1 | All authentication operations are logged, success and failure | Pass | Every sign-in, sign-up, code and reset request has a request line with its path (the method) and status (the outcome); the same test checks 401, 200 and 422 lines are there. |
+| V16.3.1 | All authentication operations are logged, success and failure | Pass | Every sign-in, sign-up, code and reset request has a request line with its path (the method) and status (the outcome); `TestLogsCarryNoSecretsOrPersonalData` checks the 401, 200 and 422 lines are there. Refused password sign-ins are also counted by reason in `auth_login_failures_total` (`TestLoginFailuresCounted` in [login_test.go][login-test]). |
 | V16.3.2 | Failed authorisation attempts are logged | Pass | A refused request (401, 403, 404) has its request line with the account id when signed in ([base.go][base]; `TestLoggerNamesTheAccount`). |
-| V16.3.3 | Documented security events and attempts to bypass controls are logged | Pass | CSRF refusals (403), rate-limit hits (429) and validation failures (422) are on the request line; admin actions are in the audit log ([policies.md, Log inventory][policies-logs]). |
+| V16.3.3 | Documented security events and attempts to bypass controls are logged | Pass | CSRF refusals (403), rate-limit hits (429) and validation failures (422) are on the request line, and rate-limit hits are counted per limiter in `http_rate_limited_total` (`TestRateLimitHitsCounted` in [ratelimit_test.go][ratelimit-test]); admin actions are in the audit log ([policies.md, Log inventory][policies-logs]). What to do with them is in the [incident runbook][incident]. |
 | V16.3.4 | Unexpected errors and security control failures are logged | Pass | Panics are logged with the stack (`TestRecovererReturnsEnvelope` in [base_test.go][base-test]); handlers log the cause of every 500; a session check that cannot reach Valkey is logged and refused ([session.go][mw-session]); a failed SMTP STARTTLS is logged by the sender. |
 | V16.4.1 | Log data is encoded to prevent log injection | Pass (review) | Every log line is JSON from `log/slog`, which escapes control characters, and the request id is made by the server, never taken from the client ([base.go][base]). Reviewed. |
 | V16.4.2 | Logs are protected from unauthorised access and change | Pass (review) | Container logs are root-only on the host and the apps cannot read them back. The audit log is append-only for the app role (`audit_log` grants in the [deploy runbook][deploy-roles]). Reviewed. |
@@ -336,7 +336,7 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 ## Gaps
 
 * **Open fails:** the ten rows in [Open fails](#open-fails). Most are infra: TLS, authentication and least privilege between the containers, a secrets vault and off-host logs. They share one fix (an infra issue that changes `compose.yaml`).
-* **Pass (review) without a test:** V1.1.1, V1.3.9, V4.2.1, V11.2.1, V11.2.2, V11.2.3, V12.1.2, V13.2.4, V13.2.5, V13.3.2, V15.2.3, V15.3.6, V15.3.7, V16.2.3, V16.4.1, V16.4.2. They are met by design or configuration, but nothing in CI would notice a regression.
+* **Pass (review) without a test:** V1.1.1, V1.3.9, V4.2.1, V11.2.1, V11.2.2, V11.2.3, V12.1.2, V13.3.2, V15.2.3, V15.3.6, V15.3.7, V16.2.3, V16.4.1, V16.4.2. They are met by design or configuration, but nothing in CI would notice a regression.
 * **Not covered by any scan:** request smuggling (V4.2.1), TLS settings (V12.1.2) and the production Caddyfile in front of the real stack. The ZAP baseline scan runs against the e2e stack, which uses the dev Caddyfile.
 * **npm has no CI vulnerability gate** like `govulncheck` (unchanged from Level 1). The SBOM from [#323][pr323] could feed one.
 
@@ -407,6 +407,11 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [caddy-prod]: ../../deploy/compose/Caddyfile.prod
 [caddy-test]: ../../deploy/test/caddyfile_test.sh
 [compose]: ../../deploy/compose/compose.yaml
+[compose-test]: ../../deploy/test/compose_test.sh
+[deploy-clock]: ../runbooks/deploy.md#clock
+[incident]: ../runbooks/incident.md
+[login-test]: ../../backend/internal/service/auth/login_test.go
+[ratelimit-test]: ../../backend/internal/http/middleware/ratelimit_test.go
 [init-env-test]: ../../deploy/test/init_env_test.sh
 [deploy-roles]: ../runbooks/deploy.md
 [ci]: ../../.github/workflows/ci.yml

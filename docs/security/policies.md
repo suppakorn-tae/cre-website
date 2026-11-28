@@ -229,7 +229,7 @@ Covers ASVS V13.1.1 and V13.2.4 (Level 2). Networks are in [architecture decisio
 | worker | Gotenberg | HTTP on `private-net` | PDF rendering |
 | backup (optional) | Off-site S3 bucket | HTTPS on `egress-net` | Backups |
 
-No user can make the backend connect to a place of their choice: every destination comes from configuration, and no request field becomes a URL or a host. Only the api and the optional backup are on `egress-net`; the worker, web and Gotenberg cannot reach the internet.
+No user can make the backend connect to a place of their choice: every destination comes from configuration, and no request field becomes a URL or a host. Only the api and the optional backup are on `egress-net`; the worker, web and Gotenberg cannot reach the internet ([`compose_test.sh`](../../deploy/test/compose_test.sh) checks it).
 
 [decisions-sessions]: ../specs/architecture/cre-architecture-decisions.md#accounts-sign-in-sessions
 [decisions-network]: ../specs/architecture/cre-architecture-decisions.md#networking--routing
