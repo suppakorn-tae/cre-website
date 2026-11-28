@@ -52,7 +52,7 @@ Images: `ghcr.io/<owner>/<repo>/cre-api`, `cre-worker`, `cre-migrate`, `cre-web`
 
 Tick each item. Do them in this order.
 
-- [ ] **1. Server.** A Linux host with Docker and Compose v2, a deploy user in the `docker` group, and a clone of this repository. Open ports 80 and 443 to the internet; nothing else is published.
+- [ ] **1. Server.** A Linux host with Docker and Compose v2, a deploy user in the `docker` group, and a clone of this repository. Open ports 80 and 443 to the internet; nothing else is published. Keep the clock in sync (see [Clock](#clock)).
 - [ ] **2. GHCR login.** If the packages are private, log in once with a read-only token: `docker login ghcr.io`.
 - [ ] **3. DNS and TLS.** See [DNS and TLS](#dns-and-tls).
 - [ ] **4. Brevo.** See [Brevo](#brevo-otp-e-mail).
@@ -61,6 +61,21 @@ Tick each item. Do them in this order.
 - [ ] **7. Database roles.** `init-env.sh` sets `APP_DB_PASSWORD` in both places. See [Database roles](#database-roles).
 - [ ] **8. Backups.** See [Backup](#backup).
 - [ ] **9. First deploy** with [Every deploy](#every-deploy), then the [staging acceptance checklist](#staging-acceptance-checklist-io-80).
+
+### Clock
+
+Containers use the host clock. Session expiry, one-time code lifetimes, the
+check of Google ID tokens (`exp` and `iat`, with only 60 s of skew allowed),
+backup schedules and the times in the audit log all depend on it, so the
+host must sync with NTP.
+
+- Turn on time sync: `sudo timedatectl set-ntp true` (systemd-timesyncd), or
+  install `chrony` if the provider recommends it.
+- Leave the host time zone as it is: the database stores `timestamptz` in UTC,
+  and backup times use `Asia/Bangkok` explicitly.
+
+Check: `timedatectl` shows `System clock synchronized: yes` and
+`NTP service: active`.
 
 ### Secrets
 
@@ -347,3 +362,4 @@ Backups, the restore procedure and the automatic restore check are in [restore.m
 - [ ] Google sign-in completes
 - [ ] First full backup in the S3-compatible bucket, restore check passes
 - [ ] Running images match the digests pinned for the intended version or SHA
+- [ ] `timedatectl` on the host shows `System clock synchronized: yes`
