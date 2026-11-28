@@ -74,6 +74,7 @@ func (c *gMem) SetNX(_ context.Context, k string, v []byte, _ time.Duration) (bo
 type gRow struct {
 	id, email, sub string
 	password       bool
+	ver            int // session version, 0 means 1
 }
 
 // gAccounts is both the GoogleStore and the session Store.
@@ -141,12 +142,24 @@ func (s *gAccounts) CreateGoogleAccount(_ context.Context, a svc.NewAccount, sub
 }
 
 func (s *gAccounts) GetRecord(_ context.Context, id string) (session.Record, error) {
-	if s.find(func(r *gRow) bool { return r.id == id }) == nil {
+	r := s.find(func(r *gRow) bool { return r.id == id })
+	if r == nil {
 		return session.Record{}, session.ErrNoAccount
 	}
-	return session.Record{Role: session.RoleUser, Status: session.StatusActive, Version: 1}, nil
+	return session.Record{Role: session.RoleUser, Status: session.StatusActive, Version: max(r.ver, 1)}, nil
 }
-func (s *gAccounts) BumpVersion(context.Context, string) (int, error) { return 2, nil }
+
+func (s *gAccounts) BumpVersion(_ context.Context, id string) (int, error) {
+	r := s.find(func(r *gRow) bool { return r.id == id })
+	if r == nil {
+		return 0, session.ErrNoAccount
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.ver = max(r.ver, 1) + 1
+	return r.ver, nil
+}
+
 func (s *gAccounts) GetProfile(_ context.Context, id string) (session.Profile, error) {
 	r := s.find(func(r *gRow) bool { return r.id == id })
 	if r == nil {
@@ -377,6 +390,56 @@ func TestGoogleLinkFlow(t *testing.T) {
 	}
 }
 
+// Adding or removing Google ends every other session of the account and
+// keeps this device signed in with a fresh cookie (ASVS V7.4.3).
+func TestGoogleLinkAndUnlinkEndOtherSessions(t *testing.T) {
+	e := newGoogleEnv(t)
+	id := uuid.NewString()
+	e.accs.rows = []*gRow{{id: id, email: "bob@example.com", password: true}}
+	signedIn := func(c *http.Cookie) bool {
+		_, err := e.sess.Authenticate(context.Background(), c.Value)
+		return err == nil
+	}
+
+	this, other := e.sessionCookie(id), e.sessionCookie(id)
+	state, bind := e.start("link", alice, this)
+	resp, loc := e.callback(state, bind, this)
+	if loc != webBase+"/account?result=linked" {
+		t.Fatalf("link: location %s", loc)
+	}
+	fresh := cookie(resp, session.CookieName)
+	if fresh == nil || fresh.Value == "" || fresh.Value == this.Value {
+		t.Fatal("link: this device got no fresh session cookie")
+	}
+	if signedIn(other) || signedIn(this) {
+		t.Fatal("link: an old session still works")
+	}
+	if !signedIn(fresh) {
+		t.Fatal("link: the fresh session does not work")
+	}
+
+	// A second device that signed in after the link.
+	tok, _ := e.sess.Issue(id, e.accs.rows[0].ver, false)
+	other = &http.Cookie{Name: session.CookieName, Value: tok} //nolint:gosec // G124: test request cookie, never sent to a browser
+	if !signedIn(other) {
+		t.Fatal("control: the second device is not signed in")
+	}
+	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", fresh)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unlink: %d", resp.StatusCode)
+	}
+	again := cookie(resp, session.CookieName)
+	if again == nil || again.Value == "" || again.Value == fresh.Value {
+		t.Fatal("unlink: this device got no fresh session cookie")
+	}
+	if signedIn(other) || signedIn(fresh) {
+		t.Fatal("unlink: an old session still works")
+	}
+	if !signedIn(again) {
+		t.Fatal("unlink: the fresh session does not work")
+	}
+}
+
 func TestUnlinkGoogle(t *testing.T) {
 	e := newGoogleEnv(t)
 	googleOnly, withPassword := uuid.NewString(), uuid.NewString()
@@ -388,10 +451,12 @@ func TestUnlinkGoogle(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(readBody(t, resp), "password_required") {
 		t.Fatalf("unlink without password: %d", resp.StatusCode)
 	}
-	if resp := e.do(http.MethodDelete, "/api/v1/account/google", "", e.sessionCookie(withPassword)); resp.StatusCode != http.StatusOK {
+	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", e.sessionCookie(withPassword))
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("unlink: %d", resp.StatusCode)
 	}
-	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", e.sessionCookie(withPassword))
+	// The unlink ended the old session; the fresh cookie is the one to use.
+	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", cookie(resp, session.CookieName))
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(readBody(t, resp), "google_not_linked") {
 		t.Fatalf("unlink twice: %d", resp.StatusCode)
 	}
