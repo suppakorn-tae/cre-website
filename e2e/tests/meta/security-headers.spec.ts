@@ -29,7 +29,7 @@ test('a page has the nonce-based policy and the framing headers', async ({ reque
     "default-src 'self'",
     "frame-ancestors 'none'",
     "object-src 'none'",
-    "base-uri 'self'",
+    "base-uri 'none'",
     "form-action 'self'",
     'upgrade-insecure-requests',
   ])
