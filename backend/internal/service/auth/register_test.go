@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"regexp"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/argon2"
 
 	"github.com/suppakorn-tae/cre-website/backend/internal/adapter/mailer"
 	"github.com/suppakorn-tae/cre-website/backend/internal/adapter/valkey"
@@ -425,5 +428,24 @@ func TestOTPAndPseudonymShape(t *testing.T) {
 	h := HashOTP(salt, "a@b.c", "123456")
 	if !OTPMatches(h, salt, "a@b.c", "123456") || OTPMatches(h, salt, "a@b.c", "123457") || OTPMatches(h, salt, "x@b.c", "123456") {
 		t.Fatal("otp hash")
+	}
+}
+
+// A stored OTP is an Argon2id hash with a salt of at least 32 bits (ASVS
+// V6.5.2): the same code and e-mail under another salt hash differently, and
+// the hash equals Argon2id with the password parameters.
+func TestOTPHashIsSaltedArgon2id(t *testing.T) {
+	s1, _ := NewSalt()
+	s2, _ := NewSalt()
+	if len(s1) < 4 {
+		t.Fatalf("salt has %d bytes, want at least 4", len(s1))
+	}
+	h1, h2 := HashOTP(s1, "a@b.c", "123456"), HashOTP(s2, "a@b.c", "123456")
+	if bytes.Equal(h1, h2) {
+		t.Fatal("same hash under two salts")
+	}
+	want := argon2.IDKey([]byte("a@b.c\x00123456"), s1, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
+	if !bytes.Equal(h1, want) {
+		t.Fatal("otp hash is not argon2id with the password parameters")
 	}
 }

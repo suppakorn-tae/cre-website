@@ -2,7 +2,6 @@ package auth
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/base64"
@@ -86,17 +85,16 @@ func NewSalt() ([]byte, error) {
 	return b, nil
 }
 
-// HashOTP is the stored form of an OTP: SHA-256 over the salt, the e-mail and
-// the code. The code space is small, so the hash only keeps the code out of
-// plain sight; the five-attempt limit is what stops guessing.
+// HashOTP is the stored form of an OTP: Argon2id (the password parameters)
+// over the e-mail and the code, with the random salt. A 6-digit code has far
+// less than 112 bits of entropy, so ASVS V6.5.2 and NFR-02 ask for a slow,
+// salted password hash rather than a plain one. The five-attempt limit is
+// still what stops online guessing; the slow hash makes a leaked Valkey
+// snapshot expensive to turn back into codes.
 func HashOTP(salt []byte, email, code string) []byte {
-	h := sha256.New()
-	h.Write(salt)
-	h.Write([]byte{0})
-	h.Write([]byte(email))
-	h.Write([]byte{0})
-	h.Write([]byte(code))
-	return h.Sum(nil)
+	in := make([]byte, 0, len(email)+1+len(code))
+	in = append(append(append(in, email...), 0), code...)
+	return argon2.IDKey(in, salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
 }
 
 // OTPMatches compares a submitted code with a stored hash in constant time.
