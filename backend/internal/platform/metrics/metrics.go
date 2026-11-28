@@ -10,6 +10,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/suppakorn-tae/cre-website/backend/internal/http/middleware"
 	"github.com/suppakorn-tae/cre-website/backend/internal/service/auth"
 )
 
@@ -37,6 +38,8 @@ func New() *Metrics {
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.requests, m.duration,
 		auth.MailFailures,
+		auth.LoginFailures,
+		middleware.RateLimitHits,
 	)
 	return m
 }

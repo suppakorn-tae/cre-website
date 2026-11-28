@@ -14,7 +14,7 @@ Checked on 28 Nov 2026. No open issues.
 | [A06 Insecure Design](#a062025-insecure-design) | ✅ | — |
 | [A07 Authentication Failures](#a072025-authentication-failures) | ✅ | — |
 | [A08 Software or Data Integrity Failures](#a082025-software-or-data-integrity-failures) | ✅ | — |
-| [A09 Security Logging and Alerting Failures](#a092025-security-logging-and-alerting-failures) | 🟡 | alerting, see below |
+| [A09 Security Logging and Alerting Failures](#a092025-security-logging-and-alerting-failures) | 🟡 | alert rules, see below |
 | [A10 Mishandling of Exceptional Conditions](#a102025-mishandling-of-exceptional-conditions) | ✅ | — |
 
 ✅ the defences below are in place and tested · 🟡 in place with the open items listed.
@@ -158,13 +158,13 @@ Checked on 28 Nov 2026. No open issues.
 * Every admin action (role, deactivate, reactivate, delete, advice, thresholds, impact tables, export request and download) writes one audit row in the same transaction as the change: time, admin, action, target, old and new values, request id and client IP ([architecture decisions][decisions-audit]).
 * Request logs are JSON with a request id and the client IP from Caddy only (`TestRequestLogCarriesRequestIDAndRealIP` in [router_test.go][router-test]).
 * Error responses carry the request id, so a user report can be matched to the logs; they never carry stack traces.
-* The api and worker expose Prometheus metrics, including failed OTP e-mails.
+* The api and worker expose Prometheus metrics, including failed OTP e-mails, refused password sign-ins by reason (`auth_login_failures_total`) and 429s by limiter (`http_rate_limited_total`).
 
-**Tests:** [audit_integration_test.go][audit-test], `TestSessionPutsAuditContextOnAdminRequests` in [session_test.go][mw-session-test], [router_test.go][router-test].
+**Tests:** [audit_integration_test.go][audit-test], `TestSessionPutsAuditContextOnAdminRequests` in [session_test.go][mw-session-test], [router_test.go][router-test], `TestLoginFailuresCounted` in [login_test.go][login-test], `TestRateLimitHitsCounted` in [ratelimit_test.go](../../backend/internal/http/middleware/ratelimit_test.go).
 
 **ASVS rows:** none; V16 has no Level 1 requirements.
 
-**Left:** failed sign-ins and rate-limit hits are not counted in metrics, and no alert rules ship with the repo. This is a Level 2 item.
+**Left:** no alert rules or alert receiver ship with the repo; the counters above are there for them. This is a Level 2 item.
 
 ## A10:2025 Mishandling of Exceptional Conditions
 

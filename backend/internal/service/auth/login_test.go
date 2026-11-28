@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/suppakorn-tae/cre-website/backend/internal/adapter/valkey"
 )
 
@@ -196,6 +198,51 @@ func TestLogin(t *testing.T) {
 	if _, err := s.Login(ctx, "off@example.com", "correct-horse", false); !errors.Is(err, ErrAccountUnavailable) {
 		t.Errorf("deactivated: err = %v, want ErrAccountUnavailable", err)
 	}
+}
+
+// Every refused sign-in is counted by reason, so an alert can watch for
+// password guessing; a successful one is not.
+func TestLoginFailuresCounted(t *testing.T) {
+	s, _ := loginNewEnv(t)
+	ctx := context.Background()
+	bad := loginFailureCount(t, "invalid_credentials")
+	off := loginFailureCount(t, "account_unavailable")
+
+	_, _ = s.Login(ctx, "a@example.com", "nope", false)
+	_, _ = s.Login(ctx, "zzz@example.com", "correct-horse", false)
+	_, _ = s.Login(ctx, "off@example.com", "correct-horse", false)
+	if _, err := s.Login(ctx, "a@example.com", "correct-horse", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if d := loginFailureCount(t, "invalid_credentials") - bad; d != 2 {
+		t.Errorf("invalid_credentials grew by %v, want 2", d)
+	}
+	if d := loginFailureCount(t, "account_unavailable") - off; d != 1 {
+		t.Errorf("account_unavailable grew by %v, want 1", d)
+	}
+}
+
+// loginFailureCount reads one reason of LoginFailures through a throw-away
+// registry, as resetFailureCount does.
+func loginFailureCount(t *testing.T, reason string) float64 {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(LoginFailures)
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "reason" && l.GetValue() == reason {
+					return m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return 0
 }
 
 // Wrong password and unknown e-mail both run one Argon2id verification, so

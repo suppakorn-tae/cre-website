@@ -13,11 +13,21 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/suppakorn-tae/cre-website/backend/internal/adapter/valkey"
 )
 
 // RateLimitedCode is the ErrorBody.code of a 429 from RateLimit.
 const RateLimitedCode = "rate_limited"
+
+// RateLimitHits counts requests refused with 429 by a limiter, by limiter
+// name (a fixed set, so the label stays small). Register it with the /metrics
+// registry (platform/metrics) to expose it.
+var RateLimitHits = prometheus.NewCounterVec(prometheus.CounterOpts{
+	Name: "http_rate_limited_total",
+	Help: "Requests refused with 429 by a rate limiter, by limiter name.",
+}, []string{"limiter"})
 
 // maxKeyBody caps how much of a request body KeyEmail reads.
 const maxKeyBody = 64 << 10
@@ -50,6 +60,7 @@ func RateLimit(store valkey.StateStore, name string, limit int, window time.Dura
 				return
 			}
 			if n > int64(limit) {
+				RateLimitHits.WithLabelValues(name).Inc()
 				// Incr exposes no remaining TTL, so the whole window is a
 				// safe upper bound for the wait.
 				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(window.Seconds()))))

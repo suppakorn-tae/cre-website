@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/middleware"
 )
 
@@ -64,6 +66,39 @@ func TestRateLimitBlocksAfterLimit(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"code":"rate_limited"`) || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("body %s", rec.Body)
 	}
+}
+
+// Each 429 is counted under the limiter's name; allowed requests are not.
+func TestRateLimitHitsCounted(t *testing.T) {
+	h := middleware.RateLimit(&fakeStore{}, "t-metric", 1, time.Minute, func(*http.Request) string { return "k" })(okHandler)
+	before := rateLimitHits(t, "t-metric")
+	for range 3 {
+		do(h, "")
+	}
+	if d := rateLimitHits(t, "t-metric") - before; d != 2 {
+		t.Fatalf("http_rate_limited_total grew by %v, want 2", d)
+	}
+}
+
+// rateLimitHits reads one limiter of RateLimitHits through a throw-away registry.
+func rateLimitHits(t *testing.T, limiter string) float64 {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(middleware.RateLimitHits)
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "limiter" && l.GetValue() == limiter {
+					return m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	return 0
 }
 
 func TestRateLimitEmptyKeySkipsAndStoreErrorFailsOpen(t *testing.T) {
