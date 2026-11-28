@@ -148,6 +148,36 @@ func TestSensitiveActionsNeedTheCurrentPassword(t *testing.T) {
 	}
 }
 
+// V6.2.9: passwords of 64 characters and more are accepted, up to the
+// documented 128, at sign-up and at password change.
+func TestLongPasswordsAreAccepted(t *testing.T) {
+	e := newEnvWith(t, func(d *apihttp.Deps) { d.Mailer = &mailer.Fake{} })
+	long := func(n int) string { return strings.Repeat("q", n-4) + "-7Zx" }
+	start := func(pw string) int {
+		body := fmt.Sprintf(`{"email":%q,"password":%q,"password_confirmation":%q,"retention_accepted":true,"terms_accepted":true}`,
+			testutil.NewID()[:8]+"@example.com", pw, pw)
+		return e.do(req{method: "POST", path: "/auth/register/start", csrf: true, origin: origin, body: body}).Code
+	}
+	for _, n := range []int{64, 100, 128} {
+		if got := start(long(n)); got != http.StatusOK {
+			t.Errorf("sign-up with a %d-character password: status %d, want 200", n, got)
+		}
+	}
+	if got := start(long(129)); got != http.StatusUnprocessableEntity {
+		t.Errorf("sign-up with 129 characters: status %d, want 422", got)
+	}
+
+	a := testutil.NewAccount(t, e.db)
+	e.withPassword(t, a.ID, "Lantern-Harbour-7731")
+	tok, _ := e.sess.Issue(a.ID, 1, false)
+	next := long(128)
+	w := e.do(req{
+		method: "PUT", path: "/account/password", as: &who{Account: a, token: tok}, csrf: true, origin: origin,
+		body: fmt.Sprintf(`{"current_password":"Lantern-Harbour-7731","new_password":%q,"new_password_confirmation":%q}`, next, next),
+	})
+	wantStatus(t, w.Code, http.StatusNoContent, w.Body.String())
+}
+
 // syncBuffer is a log sink that the api's goroutines can share.
 type syncBuffer struct {
 	mu sync.Mutex
