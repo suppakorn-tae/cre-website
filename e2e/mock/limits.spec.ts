@@ -1,3 +1,5 @@
+import type { Page } from '@playwright/test';
+
 import { expectNoViolations } from '../helpers/a11y';
 import { expect, test } from '../helpers/test';
 
@@ -6,6 +8,12 @@ import { expect, test } from '../helpers/test';
 // needs no dozens of rows. See web/src/mocks/limits.ts.
 const PROJECT = '0193a5c2-7b1e-7c3a-9d4f-000000000001';
 const PROJECT_HINT = /สร้างโครงการใหม่ไม่ได้ เพราะมีโครงการครบ 3 โครงการแล้ว/;
+// At the limit the add control is a button (a link would open on a middle click); below it, a link.
+const addControl = (page: Page) =>
+  page
+    .locator('main')
+    .locator('a, button')
+    .filter({ hasText: /^เพิ่มโครงการ$/ });
 const VERSION_HINT = /สร้างเวอร์ชันใหม่ไม่ได้ เพราะโครงการนี้มีเวอร์ชันครบ 3 เวอร์ชันแล้ว/;
 
 for (const theme of ['light', 'dark'] as const) {
@@ -21,8 +29,15 @@ for (const theme of ['light', 'dark'] as const) {
       }) => {
         await page.addInitScript(() => localStorage.setItem('cre-mock-max-projects', '3'));
         await page.goto(path);
-        const add = page.locator('main').getByRole('link', { name: 'เพิ่มโครงการ', exact: true });
+        const add = addControl(page);
         await expect(add).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
+        // A button: a middle click has no link to open.
+        expect(await add.evaluate((el) => el.tagName)).toBe('BUTTON');
+        await expect(page.locator('main a[href="/projects/new"]')).toHaveCount(0);
+        const popup = page.waitForEvent('popup', { timeout: 1_000 }).catch(() => null);
+        await add.click({ button: 'middle', force: true });
+        expect(await popup).toBeNull();
+        expect(page.context().pages()).toHaveLength(1);
         // The count and the hint are in the page; a screen reader reads the hint with the link.
         await expect(page.locator('main').getByText(/\/ 3 โครงการ$/)).toBeVisible();
         await expect(add).toHaveAccessibleDescription(PROJECT_HINT);
@@ -38,9 +53,57 @@ for (const theme of ['light', 'dark'] as const) {
       });
     }
 
+    test('/projects at the limit: the first row does not move when the hint appears', async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('cre-mock-max-projects', '3');
+        // Answer the limit request late, so the rows are in the page before the hint can show.
+        const realFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (/\/projects\?.*page_size=1(&|$)/.test(url)) {
+            await new Promise((resolve) => setTimeout(resolve, 1_500));
+          }
+          return realFetch(input, init);
+        };
+        // Record the top of the first project row on every frame, and when the hint shows.
+        const w = window as unknown as { __tops: number[]; __hintAt: number };
+        w.__tops = [];
+        w.__hintAt = -1;
+        const tick = () => {
+          // The table and the cards are both in the page; one of them is hidden.
+          const row = [...document.querySelectorAll('main tbody tr, main article')].find(
+            (el) => (el as HTMLElement).offsetParent !== null,
+          );
+          if (row) w.__tops.push(Math.round(row.getBoundingClientRect().top));
+          if (w.__hintAt < 0 && document.getElementById('project-limit-hint')) {
+            w.__hintAt = w.__tops.length;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      await page.goto('/projects');
+      await expect(page.locator('#project-limit-hint')).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.locator('main tbody tr:visible, main article:visible').first(),
+      ).toBeVisible();
+      await page.waitForTimeout(500);
+      const { tops, hintAt } = await page.evaluate(() => {
+        const w = window as unknown as { __tops: number[]; __hintAt: number };
+        return { tops: w.__tops, hintAt: w.__hintAt };
+      });
+      expect(tops.length).toBeGreaterThan(0);
+      // Every frame has the row at one position: before the hint, when it shows, and after.
+      expect(new Set(tops).size, `row tops ${[...new Set(tops)]} (hint at frame ${hintAt})`).toBe(
+        1,
+      );
+    });
+
     test('below the project limit the add link works and shows the count', async ({ page }) => {
       await page.goto('/projects');
-      const add = page.locator('main').getByRole('link', { name: 'เพิ่มโครงการ', exact: true });
+      const add = addControl(page);
       await expect(page.locator('main').getByText(/^\d+ \/ 50 โครงการ$/)).toBeVisible({
         timeout: 20_000,
       });
