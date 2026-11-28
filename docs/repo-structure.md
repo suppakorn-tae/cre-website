@@ -157,7 +157,7 @@ e2e/
 | Folder | What it is |
 | --- | --- |
 | [`specs/`](specs/README.md) | Requirements, risk engine, architecture, database, user flow, UX/UI (hi-fi, wireframes, review feedback). **The source of truth.** |
-| [`runbooks/`](runbooks/dev.md) | `dev.md` (run it locally), `deploy.md` (production), `restore.md` (backups) |
+| [`runbooks/`](runbooks/dev.md) | `dev.md` (run it locally), `deploy.md` (production), `restore.md` (backups), `incident.md` (security events) |
 | [`a11y/`](a11y/audit-2026-11.md) | WCAG 2.2 AA audit and the colour-contrast report |
 | [`brand/`](brand/README.md) | Logo, mark and app icons (the source; copied into `web/` and `backend/templates/report/`) |
 
