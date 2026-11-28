@@ -105,6 +105,29 @@ describe('donut focus ring', () => {
     expect(rings().length).toBe(0);
   });
 
+  it('does not bring the ring back when the focused arc leaves the data and returns', () => {
+    const chart = (vh: number) => (
+      <DonutChart
+        segments={[
+          { key: 'VH', value: vh, color: 'red' },
+          { key: 'L', value: 98, color: 'green' },
+        ]}
+        label="สรุป"
+        centre="100"
+        details={details}
+        animate={false}
+      />
+    );
+    const { rerender } = render(chart(2));
+    keyboardFocus(arc(/VH/), true);
+    expect(rings().length).toBe(2);
+    // The arc goes away with the focus still on it (no blur event), then comes back.
+    rerender(chart(0));
+    expect(rings().length).toBe(0);
+    rerender(chart(2));
+    expect(rings().length).toBe(0);
+  });
+
   it('turns the default outline off on the focused arc', () => {
     const css = readFileSync(join(__dirname, 'display.module.css'), 'utf8');
     expect(css).toMatch(/\.donutArc:focus-visible\s*\{\s*outline:\s*none/);

@@ -154,6 +154,9 @@ export function DonutChart({
     enabled: moving,
   });
   const arcs = donutArcs(segments.map((s) => ({ ...s, value: tweened[s.key] ?? s.value })));
+  // The focused arc left the data without a blur (the element is just gone): forget it, so it
+  // does not get its ring back, unfocused, when it returns.
+  if (ringKey !== null && !arcs.some((a) => a.key === ringKey)) setRingKey(null);
   return (
     <div
       className="relative mx-auto w-full shrink-0"
