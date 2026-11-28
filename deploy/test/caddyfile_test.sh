@@ -58,6 +58,7 @@ for f in "$prod" "$dev"; do
 done
 
 # ASVS V4.1.2: on plain HTTP only pages redirect to HTTPS; the api refuses.
+# shellcheck disable=SC2016 # a literal Caddy placeholder, not a shell variable
 has "$prod" "prod http site" 'http://{$SITE_ADDRESS:conriskexpert.com} {'
 has "$prod" "prod http api refused" 'respond "HTTPS required" 403'
 has "$prod" "prod http pages redirect" 'redir https://{host}{uri} 308'
