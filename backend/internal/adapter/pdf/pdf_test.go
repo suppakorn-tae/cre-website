@@ -183,3 +183,26 @@ func TestReady(t *testing.T) {
 		t.Fatal("want error when unreachable")
 	}
 }
+
+// A redirect from Gotenberg is not followed (ASVS V15.3.2): the render
+// fails and the other server never sees the request.
+func TestRenderDoesNotFollowRedirects(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		elsewhere.Add(1)
+		_, _ = w.Write([]byte("%PDF-1.7"))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+
+	_, err := fastClient(srv.URL).Render(context.Background(), []byte("<p>x</p>"), nil, pdf.Options{})
+	if !errors.Is(err, pdf.ErrRender) {
+		t.Fatalf("err = %v, want ErrRender", err)
+	}
+	if elsewhere.Load() != 0 {
+		t.Fatal("the redirect was followed")
+	}
+}
