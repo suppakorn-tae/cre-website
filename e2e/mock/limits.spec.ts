@@ -1,7 +1,5 @@
-import type { Page } from '@playwright/test';
-
 import { expectNoViolations } from '../helpers/a11y';
-import { expect, test } from '../helpers/test';
+import { expect, test, type Page } from '../helpers/test';
 
 // The project and version limits (IO-281) on the mock api. The mock answers with the limit
 // set in localStorage (`cre-mock-max-projects`, `cre-mock-max-versions`), so the at-limit state
