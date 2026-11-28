@@ -6,7 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
+
+// LoginFailures counts refused password sign-ins by reason:
+// invalid_credentials (wrong password, unknown e-mail or no password) and
+// account_unavailable (deactivated or deleted). Register it with the
+// /metrics registry (platform/metrics) to expose it.
+var LoginFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
+	Name: "auth_login_failures_total",
+	Help: "Password sign-ins the api refused, by reason.",
+}, []string{"reason"})
 
 // Errors returned by Login.
 var (
@@ -88,9 +99,11 @@ func (s *LoginService) Login(ctx context.Context, email, password string, keep b
 	}
 	ok := VerifyPassword(password, hash)
 	if !known || !ok {
+		LoginFailures.WithLabelValues("invalid_credentials").Inc()
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	if acc.Status != loginStatusActive {
+		LoginFailures.WithLabelValues("account_unavailable").Inc()
 		return LoginResult{}, ErrAccountUnavailable
 	}
 	token, exp := s.sessions.Issue(acc.ID, acc.Version, keep)
