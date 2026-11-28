@@ -20,6 +20,20 @@ localhost {
 
 	@api path /api/v*
 	header @api Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	# Signed-in api data must not stay in a browser or proxy cache (ASVS
+	# V14.3.2). "?" keeps a value the api chose itself, such as the
+	# catalogue's "private, no-cache".
+	header @api ?Cache-Control "no-store"
+	# Pages bring their own policy (web/src/proxy.ts). Everything else, such
+	# as static files, still may not be framed (ASVS V3.4.6). "?" only fills
+	# in a missing header, so it never replaces the page or api policy.
+	header ?Content-Security-Policy "frame-ancestors 'none'"
+
+	# No TRACE or TRACK in production (ASVS V13.4.4).
+	@trace method TRACE TRACK
+	handle @trace {
+		respond 405
+	}
 
 	# The API serves its liveness probe at /healthz, outside the /api/v1 prefix.
 	handle /api/v1/healthz {

@@ -65,3 +65,13 @@ test('Google sign-in still leaves for accounts.google.com', async ({ page }) => 
   await page.getByRole('button', { name: authText('login.google') }).click();
   await page.waitForURL(/^https:\/\/accounts\.google\.com\//);
 });
+
+test('api answers are not cached and static files cannot be framed', async ({ request }) => {
+  // ASVS V14.3.2: Caddy fills in no-store where the api sets no Cache-Control.
+  const api = await request.get('/api/v1/healthz');
+  expect(api.headers()['cache-control']).toBe('no-store');
+  // ASVS V3.4.6: a response without a page policy still gets frame-ancestors.
+  const icon = await request.get('/icon.png');
+  expect(icon.status()).toBe(200);
+  expect(icon.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+});

@@ -36,11 +36,31 @@ for f in "$prod" "$dev"; do
   has "$f" "$n coop" 'Cross-Origin-Opener-Policy "same-origin"'
   has "$f" "$n api matcher" "$api_match"
   has "$f" "$n api csp" "$api_csp"
-  # The page CSP needs a per-request nonce, so only the web app may send it.
-  if [ "$(grep -c 'Content-Security-Policy' "$f")" = 1 ]; then ok "$n csp on api only"; else
-    fail "$n csp on api only: Content-Security-Policy is set more than once"
+  # ASVS V14.3.2: api responses are not cached, unless the api says otherwise.
+  has "$f" "$n api no-store" 'header @api ?Cache-Control "no-store"'
+  # ASVS V3.4.6: a response without a policy (static files) still cannot be
+  # framed. "?" only fills in a missing header.
+  has "$f" "$n frame-ancestors default" "header ?Content-Security-Policy \"frame-ancestors 'none'\""
+  # The page CSP needs a per-request nonce, so only the web app may send it:
+  # besides the api policy, Caddy may only fill in the frame-ancestors default.
+  if [ "$(grep 'Content-Security-Policy' "$f" | grep -vcF -e "$api_csp" -e 'header ?Content-Security-Policy')" = 0 ]; then
+    ok "$n no page csp in caddy"
+  else
+    fail "$n no page csp in caddy: an unconditional Content-Security-Policy besides the api one"
   fi
+  # ASVS V13.4.4: TRACE and TRACK are refused.
+  has "$f" "$n trace matcher" '@trace method TRACE TRACK'
+  has "$f" "$n trace refused" 'respond 405'
+  # ASVS V13.4.3 and V13.4.5: no directory listing, no metrics or readiness
+  # probe routed to the internet.
+  lacks "$f" "$n no file server" '^[[:space:]]*(file_server|browse)'
+  lacks "$f" "$n no metrics route" '/metrics|/readyz'
 done
+
+# ASVS V4.1.2: on plain HTTP only pages redirect to HTTPS; the api refuses.
+has "$prod" "prod http site" 'http://{$SITE_ADDRESS:conriskexpert.com} {'
+has "$prod" "prod http api refused" 'respond "HTTPS required" 403'
+has "$prod" "prod http pages redirect" 'redir https://{host}{uri} 308'
 
 has "$prod" "prod hsts" 'Strict-Transport-Security "max-age=31536000; includeSubDomains"'
 lacks "$prod" "prod hsts no preload" 'Strict-Transport-Security.*preload'
