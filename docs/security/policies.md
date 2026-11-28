@@ -1,6 +1,6 @@
 # Security policies
 
-Two rules that ASVS asks the project to write down. The checklist rows that rely on them are in [`asvs-l1.md`](asvs-l1.md).
+Rules that ASVS asks the project to write down. The checklist rows that rely on them are in [`asvs-l1.md`](asvs-l1.md).
 
 ## Anti-automation
 
@@ -43,6 +43,21 @@ Sign-up and password-reset codes have 6 random digits, live 10 minutes, are stor
 * Each limit ends with its window. The per-e-mail login limit means someone who knows a user's e-mail can delay that user's password sign-in by up to 15 minutes at a time while they keep sending requests. The user can still sign in with Google if it is linked, and the password itself is never put at risk. This trade-off is accepted for Level 1.
 * A wrong password, an unknown e-mail and a Google-only account get the same answer and take about the same time, so the login form does not reveal which e-mails exist ([`TestLoginFailures`](../../backend/internal/http/handler/auth/login_integration_test.go), [`TestLoginTimingSimilar`](../../backend/internal/service/auth/login_test.go)). Password reset answers the same for every e-mail ([`TestRequestCodeSameAnswerForAnyEmail`](../../backend/internal/service/auth/reset_test.go)).
 * If Valkey fails, the limiter lets requests through and logs the error, so a Valkey outage does not lock everyone out ([`TestRateLimitEmptyKeySkipsAndStoreErrorFailsOpen`](../../backend/internal/http/middleware/ratelimit_test.go)).
+
+## Context-specific words
+
+Covers ASVS V6.1.2 and V6.2.11 (Level 2): words an attacker would try first against this site, which no password may contain.
+
+A new password at sign-up, password reset and password change is refused with `password_too_common` (the same answer as for a common password) when it contains one of these words. The check ignores case and drops everything that is not a letter first, so `Con-Risk_Expert2026` counts as `conriskexpert`.
+
+| Word | Why it is on the list |
+| --- | --- |
+| `conriskexpert` | Production domain |
+| `constructionriskexpert`, `constructionrisk`, `riskexpert`, `creexpert` | Product name and its short forms |
+| `crewebsite` | Repository and project code name |
+| `ความเสี่ยงงานก่อสร้าง`, `ประเมินความเสี่ยง` | The Thai tagline of the product |
+
+`CRE` alone is not on the list: three letters would refuse too many unrelated passwords. The list lives in `ContextWords` in [`common_passwords.go`](../../backend/internal/service/auth/common_passwords.go); change both places together. Tests: `TestContextWordsAreRefused` and `TestContextWordsAreFolded` in [`common_passwords_test.go`](../../backend/internal/service/auth/common_passwords_test.go).
 
 ## Dependency remediation
 

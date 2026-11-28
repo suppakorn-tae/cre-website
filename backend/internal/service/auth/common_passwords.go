@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // CodePasswordTooCommon is the field error code for a password on the
@@ -35,12 +36,52 @@ func loadCommon() {
 	})
 }
 
-// IsCommonPassword reports whether the password is on the embedded list. The
-// comparison ignores case.
+// ContextWords are the names of this product and its domain (ASVS V6.1.2 and
+// V6.2.11). A password that contains one of them is refused like a common
+// one, because they are the first words an attacker tries against this site.
+// The list is documented in docs/security/policies.md (Context-specific
+// words); keep the two in step. Entries are lower case, letters only.
+var ContextWords = []string{
+	"conriskexpert",
+	"constructionriskexpert",
+	"constructionrisk",
+	"riskexpert",
+	"creexpert",
+	"crewebsite",
+	"ความเสี่ยงงานก่อสร้าง",
+	"ประเมินความเสี่ยง",
+}
+
+// contextFold lowers the case and drops everything that is not a letter, so
+// "Con-Risk_Expert" and "conriskexpert" compare equal. Digits go too: a
+// context word with a number appended is still easy to guess.
+func contextFold(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// hasContextWord reports whether the password contains a context word.
+func hasContextWord(password string) bool {
+	f := contextFold(password)
+	for _, w := range ContextWords {
+		if strings.Contains(f, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCommonPassword reports whether the password is on the embedded list or
+// contains a context word. The comparison ignores case.
 func IsCommonPassword(password string) bool {
 	loadCommon()
 	_, ok := commonSet[strings.ToLower(password)]
-	return ok
+	return ok || hasContextWord(password)
 }
 
 // commonPasswordCount is used by tests.
