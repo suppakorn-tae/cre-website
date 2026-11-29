@@ -195,5 +195,13 @@ case ",${COMPOSE_PROFILES}," in
     ;;
 esac
 
+# Make the internal credentials first. Docker checks each keys-volume
+# subpath when it creates a container, and Compose may create every
+# container before the keys service has run, so the folders must exist.
+if [ "${1:-}" = up ]; then
+  # shellcheck disable=SC2086
+  docker compose $files run --rm keys
+fi
+
 # shellcheck disable=SC2086
 exec docker compose $files "$@"

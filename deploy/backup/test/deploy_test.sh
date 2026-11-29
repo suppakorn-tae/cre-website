@@ -196,6 +196,11 @@ rm -f "$work/digests"
 ds_run "BACKUP_ENABLED=false
 IMAGE_TAG=latest" -- up -d
 check "dev exit 0" [ "$code" = 0 ]
+# keys runs on its own before up, so its subpaths exist when Docker creates
+# the other containers.
+keys_line=$(grep -n 'run --rm keys' "$work/docker.log" | tail -1 | cut -d: -f1)
+up_line=$(grep -n ' up -d' "$work/docker.log" | tail -1 | cut -d: -f1)
+check "up runs keys first" [ -n "$keys_line" ] && [ -n "$up_line" ] && [ "$keys_line" -lt "$up_line" ]
 
 # A rotated secret changes the hash label of the services that use it, and
 # only theirs, so `up -d` recreates them (compose ignores secret contents).
