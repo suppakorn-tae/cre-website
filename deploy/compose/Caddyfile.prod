@@ -24,6 +24,20 @@
 	# response may load or run, and nothing may frame it.
 	@api path /api/v*
 	header @api Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	# Signed-in api data must not stay in a browser or proxy cache (ASVS
+	# V14.3.2). "?" keeps a value the api chose itself, such as the
+	# catalogue's "private, no-cache".
+	header @api ?Cache-Control "no-store"
+	# Pages bring their own policy (web/src/proxy.ts). Everything else, such
+	# as static files, still may not be framed (ASVS V3.4.6). "?" only fills
+	# in a missing header, so it never replaces the page or api policy.
+	header ?Content-Security-Policy "frame-ancestors 'none'"
+
+	# No TRACE or TRACK in production (ASVS V13.4.4).
+	@trace method TRACE TRACK
+	handle @trace {
+		respond 405
+	}
 
 	# The API serves its liveness probe at /healthz, outside the /api/v1 prefix.
 	handle /api/v1/healthz {
@@ -37,5 +51,19 @@
 
 	handle {
 		reverse_proxy web:3000
+	}
+}
+
+# Plain HTTP (ASVS V4.1.2): only pages, which people open in a browser, are
+# redirected to HTTPS. The api answers 403, so a client that sends a request
+# without TLS fails at once instead of leaking it through a silent redirect.
+# Caddy still answers ACME HTTP challenges on this port before these routes.
+http://{$SITE_ADDRESS:conriskexpert.com} {
+	@api path /api/*
+	handle @api {
+		respond "HTTPS required" 403
+	}
+	handle {
+		redir https://{host}{uri} 308
 	}
 }
