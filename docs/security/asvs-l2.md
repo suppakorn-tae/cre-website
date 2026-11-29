@@ -27,7 +27,7 @@ Each one needs a product or infra decision, so it is not fixed here. Each has a 
 | V6.3.3 | No second factor | Product decision (NFR-02 asks for none); needs a UI and a recovery flow |
 | V7.3.1 | No inactivity timeout | The spec sets only absolute lifetimes (decisions v2.13) |
 | V7.5.2 | Users cannot see or end their other sessions | Needs a session store, contract operations and a screen |
-| V16.4.3 | Logs stay on the app host | Infra and cost decision: a log service or a second host |
+| V16.4.3 | Logs stay on the app host | Ready but off: `deploy/logs/setup.sh forward` ships them over TLS ([#LOGS][pr-logs]), but no log host is chosen yet (a second machine or a log service) |
 
 ### Fixed in this issue (IO-287)
 
@@ -313,8 +313,8 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | V16.3.3 | Documented security events and attempts to bypass controls are logged | Pass | CSRF refusals (403), rate-limit hits (429) and validation failures (422) are on the request line, and rate-limit hits are counted per limiter in `http_rate_limited_total` (`TestRateLimitHitsCounted` in [ratelimit_test.go][ratelimit-test]); admin actions are in the audit log ([policies.md, Log inventory][policies-logs]). What to do with them is in the [incident runbook][incident]. |
 | V16.3.4 | Unexpected errors and security control failures are logged | Pass | Panics are logged with the stack (`TestRecovererReturnsEnvelope` in [base_test.go][base-test]); handlers log the cause of every 500; a session check that cannot reach Valkey is logged and refused ([session.go][mw-session]); a failed SMTP STARTTLS is logged by the sender. |
 | V16.4.1 | Log data is encoded to prevent log injection | Pass (review) | Every log line is JSON from `log/slog`, which escapes control characters, and the request id is made by the server, never taken from the client ([base.go][base]). Reviewed. |
-| V16.4.2 | Logs are protected from unauthorised access and change | Pass (review) | Container logs are root-only on the host and the apps cannot read them back. The audit log is append-only for the app role (`audit_log` grants in the [deploy runbook][deploy-roles]). Reviewed. |
-| V16.4.3 | Logs are sent to a logically separate system | Fail | Logs stay on the same host as the app, so a breach of the host can reach them. Shipping them off the host (a log service or a second machine) is an infra and cost decision. Comment on IO-287. |
+| V16.4.2 | Logs are protected from unauthorised access and change | Pass (review) | Container logs are root-only on the host and the apps cannot read them back. The audit log is append-only for the app role (`audit_log` grants in the [deploy runbook][deploy-roles]). In production the logs are in the host journal, readable by root and the `systemd-journal` group only, kept for a set time ([deploy runbook][deploy-logs]). Reviewed. |
+| V16.4.3 | Logs are sent to a logically separate system | Fail | Not met until a log host exists. What is in place: production containers log to the host journal, which keeps them after a container is recreated ([compose_test.sh][compose-test] checks every production service), and [setup.sh][logs-setup] `forward` sends the app's lines to a separate log host with syslog over TLS: the host's certificate and name are checked, and a disk queue holds lines while it is down ([logs_test.sh][logs-test]). The receiving side is [receiver.conf.example][logs-receiver]. It stays off because it needs a second machine or a log service, and someone to choose retention and access. Once forwarding runs in production, this row is Pass. Comment on IO-287. |
 | V16.5.1 | Unexpected errors return a generic message with no internals | Pass | `TestRecovererReturnsEnvelope` and `TestWriteErrorShape` in [base_test.go][base-test]. |
 | V16.5.2 | The app stays secure when an external resource fails | Pass | Rate limits fail open but sessions fail closed when Valkey is down (`TestRateLimitEmptyKeySkipsAndStoreErrorFailsOpen`; `TestRevocationCheckFailsClosed` in [session_test.go][session-test]); Gotenberg 5xx is retried once (`TestRenderRetriesOnceOn5xx`); no SMTP answers 503 `mail_unavailable`. |
 | V16.5.3 | Failures fail securely, never open | Pass | `TestRevocationCheckFailsClosed`; a session check error answers 500, never lets the request through ([session.go][mw-session]); invalid input writes nothing (`TestUpsertRejectsInvalidAndUnknownWithoutWriting`). |
@@ -407,6 +407,10 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [compose]: ../../deploy/compose/compose.yaml
 [compose-test]: ../../deploy/test/compose_test.sh
 [keys-test]: ../../deploy/test/keys_test.sh
+[logs-test]: ../../deploy/test/logs_test.sh
+[logs-setup]: ../../deploy/logs/setup.sh
+[logs-receiver]: ../../deploy/logs/receiver.conf.example
+[deploy-logs]: ../runbooks/deploy.md#logs
 [tls-test]: ../../backend/internal/platform/httpserver/tls_test.go
 [web-tls]: ../../web/server-tls.mjs
 [valkey-start]: ../../deploy/compose/init/valkey-start.sh
@@ -442,6 +446,7 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr319]: https://github.com/suppakorn-tae/cre-website/pull/319
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
+[pr-logs]: https://github.com/suppakorn-tae/cre-website/pulls
 [pr338]: https://github.com/suppakorn-tae/cre-website/pull/338
 [pr333]: https://github.com/suppakorn-tae/cre-website/pull/333
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
