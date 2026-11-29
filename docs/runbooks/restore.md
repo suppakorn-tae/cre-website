@@ -11,6 +11,7 @@ Targets: RPO 5 minutes, RTO 4 hours. Applies only when `BACKUP_ENABLED=true`.
 | RustFS `reports/` | nightly 03:00 copy | `<BACKUP_S3_BUCKET>/reports-mirror/` |
 | RustFS `exports/`, Valkey | not backed up | re-run the export; users log in again |
 | `.env`, backup cipher passphrase | team secret store | never next to the backups |
+| `keys` volume (internal service passwords) | not backed up, on purpose | the next `up` makes new ones, and `s3-init` gives the RustFS users the new keys |
 
 Schedule (Asia/Bangkok): full on Sunday 02:00, differential other days
 02:00, first Sunday of the month also a full into repo2. Repo1 keeps 5
@@ -56,7 +57,9 @@ Goal: every change up to the failure, including account deletions.
 
 1. Provision the host, restore `.env` from the secret store, check out the repo.
 2. Start everything except the app:
-   `deploy/backup/deploy.sh up -d valkey rustfs gotenberg`
+   `deploy/backup/deploy.sh up -d valkey rustfs s3-init gotenberg`
+   (this also runs `keys`, which makes new internal passwords on an empty
+   host, and `s3-init`, which makes the bucket and its users again).
 3. Restore into the (empty) `pgdata` volume with a one-off container.
    `db` is not started yet. The `backup` service mounts `pgdata` read
    only, so use `docker run` with the volume read-write (build the image
