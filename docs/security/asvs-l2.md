@@ -25,7 +25,7 @@ Each one needs a product or infra decision, so it is not fixed here. Each has a 
 | ID | What is missing | Why it is not fixed here |
 | --- | --- | --- |
 | V6.3.3 | No second factor | Accepted risk, decided by the product owner 29 Nov 2026 (NFR-02 asks for none) |
-| V16.4.3 | Logs stay on the app host | Ready but off: `deploy/logs/setup.sh forward` ships them over TLS ([#LOGS][pr-logs]), but no log host is chosen yet (a second machine or a log service) |
+| V16.4.3 | Logs stay on the app host | Ready but off: `deploy/logs/setup.sh forward` ships them over TLS ([#345][pr345]), but no log host is chosen yet (a second machine or a log service) |
 
 ### Fixed in this issue (IO-287)
 
@@ -454,7 +454,7 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr341]: https://github.com/suppakorn-tae/cre-website/pull/341
 [pr347]: https://github.com/suppakorn-tae/cre-website/pull/347
-[pr-logs]: https://github.com/suppakorn-tae/cre-website/pulls
+[pr345]: https://github.com/suppakorn-tae/cre-website/pull/345
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
 [pr327]: https://github.com/suppakorn-tae/cre-website/pull/327
 [pr346]: https://github.com/suppakorn-tae/cre-website/pull/346
