@@ -7,13 +7,21 @@
 // http.createServer(listener) once at start, which is all this replaces. The
 // default import of a built-in module is the object require() returns, so
 // the change reaches Next's server too.
-// Without the two variables nothing changes (next dev, the e2e mock mode).
+// Without both variables nothing changes (next dev, the e2e mock mode); with
+// only one of them the process stops, so a typo cannot leave the web app on
+// plain HTTP.
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 
 const certFile = process.env.WEB_TLS_CERT_FILE;
 const keyFile = process.env.WEB_TLS_KEY_FILE;
+
+if (Boolean(certFile) !== Boolean(keyFile)) {
+  // One of the two is missing: do not fall back to plain HTTP quietly.
+  console.error('server-tls: set both WEB_TLS_CERT_FILE and WEB_TLS_KEY_FILE, or neither');
+  process.exit(1);
+}
 
 if (certFile && keyFile) {
   const tls = {

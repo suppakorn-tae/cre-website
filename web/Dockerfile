@@ -45,6 +45,10 @@ COPY --chown=node:node web/server-tls.mjs ./web/server-tls.mjs
 ENV NODE_OPTIONS=--import=/app/web/server-tls.mjs
 USER node
 EXPOSE 3000
+# Plain HTTP, for the image on its own. With WEB_TLS_CERT_FILE and
+# WEB_TLS_KEY_FILE set the server speaks only TLS, and compose replaces this
+# check with an HTTPS one that verifies the internal CA
+# (deploy/compose/compose.yaml).
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
   CMD wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1
 CMD ["node", "web/server.js"]
