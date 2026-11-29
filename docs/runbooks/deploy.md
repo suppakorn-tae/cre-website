@@ -193,6 +193,48 @@ short hash of each service's own secrets in its `cre.secrets-rev` label; a
 changed secret changes the label and `up -d` recreates that service only.
 Plain `docker compose up -d` skips this: use `--force-recreate` there.
 
+#### Internal TLS
+
+Every connection between containers is TLS, not only the ones to the
+internet. The `keys` service makes a small certificate authority (CA) on the
+first `up` and a certificate for each server: `db`, `valkey`, `rustfs`,
+`gotenberg`, `api` and `web`. The CA can sign only those six names, so its
+key could not vouch for any internet site. Clients check every certificate
+and its name; a plain connection is refused.
+
+| From | To | How |
+| --- | --- | --- |
+| Caddy | web, api | `reverse_proxy https://...` with `tls_trust_pool` |
+| web | api | `https://api:4000`, `NODE_EXTRA_CA_CERTS` |
+| api, worker, migrate | db | `PGSSLMODE=verify-full`; `pg_hba.conf` rejects TCP without TLS |
+| api, worker | valkey | `rediss://`, TLS port only |
+| api, worker, s3-init, backup | rustfs | `https://rustfs:9000` |
+| worker | gotenberg | `https://gotenberg:3000` |
+
+What stays plain, and why: the Postgres Unix socket (no network), and the
+worker and backup metrics, which listen on `127.0.0.1` inside their own
+containers only.
+
+- Certificates last 825 days, and the CA 10 years. Each `up` re-issues a
+  certificate that expires within 30 days and prints a warning 60 days before.
+  A new certificate is loaded when its service restarts:
+  `deploy/backup/deploy.sh restart`.
+- To replace the CA and every certificate (for example if the `keys` volume
+  may have been read), run `deploy/backup/deploy.sh run --rm keys rotate-tls`,
+  then `deploy/backup/deploy.sh up -d` and `deploy/backup/deploy.sh restart`.
+- `DATABASE_URL` and `MIGRATE_DATABASE_URL` carry no `?sslmode=`: compose sets
+  `verify-full`. `init-env.sh --check` refuses a URL with another mode.
+
+Check, after a deploy:
+
+```sh
+deploy/backup/deploy.sh exec db psql -U cre_owner -d cre -c \
+  "SELECT usename, ssl FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE datname = 'cre'"
+deploy/backup/deploy.sh logs keys | tail -2
+```
+
+Every `cre_app` row shows `ssl` = `t`, and `keys` prints no warning.
+
 #### Rotate the internal credentials
 
 Do this once a year, or at once if the `keys` volume may have been read:
@@ -228,7 +270,7 @@ image.
 
 - `deploy/init-env.sh` generates it (`openssl rand -hex 24`) and puts it in
   `.env.prod` twice: as `APP_DB_PASSWORD` and inside `DATABASE_URL`
-  (`postgres://cre_app:<password>@db:5432/cre?sslmode=disable`). By hand, use
+  (`postgres://cre_app:<password>@db:5432/cre`). By hand, use
   the same command. A hex value needs no URL escaping. Keep it different from
   `POSTGRES_PASSWORD`; `--check` tests both.
 - At startup, `api` and `worker` check which role they connect as. If it is a

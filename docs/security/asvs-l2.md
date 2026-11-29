@@ -10,12 +10,12 @@ The rules ASVS asks us to write down are in [`policies.md`](policies.md). The To
 
 | Status | Rows |
 | --- | ---: |
-| Pass | 127 |
-| &nbsp;&nbsp;of which Pass (code and test) | 105 |
+| Pass | 130 |
+| &nbsp;&nbsp;of which Pass (code and test) | 108 |
 | &nbsp;&nbsp;of which Pass (absence) | 8 |
 | &nbsp;&nbsp;of which Pass (review) | 14 |
-| Fail | 4 |
-| N/A | 52 |
+| Fail | 2 |
+| N/A | 51 |
 | **Total** | **183** |
 
 ### Open fails
@@ -25,8 +25,6 @@ Each one needs a product or infra decision, so it is not fixed here. Each has a 
 | ID | What is missing | Why it is not fixed here |
 | --- | --- | --- |
 | V6.3.3 | No second factor | Accepted risk, decided by the product owner 29 Nov 2026 (NFR-02 asks for none) |
-| V12.3.1 | Plain text between containers on the private network | Internal TLS changes `compose.yaml` (not editable from a feature branch) |
-| V12.3.3 | Plain HTTP between internal web services | As V12.3.1 |
 | V16.4.3 | Logs stay on the app host | Infra and cost decision: a log service or a second host |
 
 ### Fixed in this issue (IO-287)
@@ -45,6 +43,7 @@ Each fix is its own PR, with a comment on IO-287.
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
 | V13.2.1, V13.2.2, V13.3.1 | Valkey ACL users per service, Gotenberg basic auth, a least-privilege RustFS user for the app; secrets as files, never in a container's configured environment | [#341][pr341] |
+| V12.3.1, V12.3.3, V12.3.4 | TLS on every hop between containers, checked against an internal CA limited to the service names | [#PR2][pr-tls] |
 | V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
 | V7.3.1 | Idle timeout: 30 minutes, or 7 days with "keep me logged in" (`SESSION_IDLE_TIMEOUT`, `REMEMBER_IDLE_TIMEOUT`) | [#348][pr348], [#346][pr346] |
 | V7.5.2 | A devices page lists every signed-in device and signs out one or all others, with an audit row | [#348][pr348], [#346][pr346] |
@@ -250,10 +249,10 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | --- | --- | --- | --- |
 | V12.1.2 | Only recommended cipher suites, strongest preferred | Pass (review) | Caddy's defaults (TLS 1.2 and 1.3, AEAD suites with forward secrecy only), not overridden in [Caddyfile.prod][caddy-prod]. No test checks the live handshake (as L1 V12.1.1). |
 | V12.1.3 | mTLS client certificates are checked before use | N/A | No mTLS. |
-| V12.3.1 | TLS for every connection in and out, including databases and monitoring | Fail | Browser, Google and SMTP traffic is TLS. Inside the host, the api and worker reach Postgres, Valkey, RustFS and Gotenberg, and Caddy reaches web and api, in plain text on the internal-only `private-net`. Internal TLS needs certificates and changes to `compose.yaml`, which a feature branch may not edit: an infra decision. Comment on IO-287. |
+| V12.3.1 | TLS for every connection in and out, including databases and monitoring | Pass | Browser, Google and SMTP traffic was already TLS. Every hop on `private-net` is TLS too: the api and worker to Postgres (`verify-full`; `pg_hba.conf` refuses TCP without TLS), Valkey (TLS port only), RustFS and Gotenberg (HTTPS only), Caddy to web and api, the web app to the api, `s3-init` to RustFS and the mirror job to RustFS. The db-to-backup WAL traffic was already pgBackRest TLS. What stays plain: the Postgres Unix socket (no network) and the worker's and backup's metrics, which now listen on loopback only, so no other container can reach them. Mailpit (dev and e2e only) has no TLS. [compose_test.sh][compose-test] checks the settings for each service, [caddyfile_test.sh][caddy-test] the upstreams, and `TestListenAndServeTLS` in [tls_test.go][tls-test] that the api refuses plain HTTP. Run on the stack on 29 Nov 2026: plain connections to Postgres, Valkey, RustFS, Gotenberg, the api and the web app are refused. |
 | V12.3.2 | TLS clients validate server certificates | Pass (absence) | No client turns verification off, and SMTP STARTTLS checks the relay's name ([mailer.go][mailer]). Check: `grep -rn InsecureSkipVerify backend --include=*.go` finds nothing. |
-| V12.3.3 | Internal HTTP services use TLS, with no plain fallback | Fail | Same as V12.3.1: Caddy to web and api, and the worker to Gotenberg and RustFS, are plain HTTP on `private-net`. Comment on IO-287. |
-| V12.3.4 | Internal TLS uses trusted or pinned certificates | N/A | No internal TLS yet (V12.3.3). |
+| V12.3.3 | Internal HTTP services use TLS, with no plain fallback | Pass | The api (`TLS_CERT_FILE`), the web app ([server-tls.mjs][web-tls]), RustFS and Gotenberg serve HTTPS only, with no plain listener to fall back to. Every client URL is `https://` ([compose_test.sh][compose-test] fails on an `http://` URL to an internal service), and Caddy's upstreams are `https://` ([caddyfile_test.sh][caddy-test]). |
+| V12.3.4 | Internal TLS uses trusted or pinned certificates | Pass | The `keys` service makes an internal CA with an X.509 name constraint: it can sign only `db`, `valkey`, `rustfs`, `gotenberg`, `api` and `web`. Every client trusts only that CA for internal names and verifies the host name: Go through `SSL_CERT_DIR` and `PGSSLMODE=verify-full`, Node through `NODE_EXTRA_CA_CERTS`, Caddy through `tls_trust_pool`, curl and `valkey-cli` through `--cacert`. Nothing turns verification off. [keys_test.sh][keys-test] checks each certificate, the CA key staying in the master folder, and that a certificate the CA signs for another name (`accounts.google.com`) fails verification. Certificates last 825 days and are renewed 30 days before they expire. |
 
 ## V13 Configuration
 
@@ -414,6 +413,8 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [compose]: ../../deploy/compose/compose.yaml
 [compose-test]: ../../deploy/test/compose_test.sh
 [keys-test]: ../../deploy/test/keys_test.sh
+[tls-test]: ../../backend/internal/platform/httpserver/tls_test.go
+[web-tls]: ../../web/server-tls.mjs
 [valkey-start]: ../../deploy/compose/init/valkey-start.sh
 [gotenberg-start]: ../../deploy/compose/init/gotenberg-start.sh
 [s3-init]: ../../deploy/compose/init/s3-init.sh
@@ -448,6 +449,7 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr341]: https://github.com/suppakorn-tae/cre-website/pull/341
+[pr-tls]: https://github.com/suppakorn-tae/cre-website/pulls
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
 [pr327]: https://github.com/suppakorn-tae/cre-website/pull/327
 [pr346]: https://github.com/suppakorn-tae/cre-website/pull/346
