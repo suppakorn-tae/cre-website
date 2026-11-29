@@ -175,7 +175,7 @@ Covers ASVS V14.1.1, V14.1.2 and V14.2.4 (Level 2).
 | **Internal** | Admin settings, advice, thresholds, audit log | Postgres | Admins only. The audit log is append-only. |
 | **Public** | Catalogue, islands, project types | Postgres | Signed-in users. |
 
-All traffic from the browser is TLS (HSTS). Postgres and object storage are not encrypted at rest by the app (see the open fails V12.3.1 and V13.3.1). Retention: accounts until deleted, project data kept (BR-12, BR-13), exports 7 days, codes 10 minutes. Logs are described under [Log inventory](#log-inventory).
+All traffic from the browser is TLS (HSTS). Traffic between the containers is TLS too, checked against the internal CA ([deploy runbook](../runbooks/deploy.md#internal-tls)). Postgres and object storage are not encrypted at rest by the app; that is left to the host disk. Retention: accounts until deleted, project data kept (BR-12, BR-13), exports 7 days, codes 10 minutes. Logs are described under [Log inventory](#log-inventory).
 
 ## Keys and cryptography
 
@@ -228,11 +228,12 @@ Covers ASVS V13.1.1 and V13.2.4 (Level 2). Networks are in [architecture decisio
 | From | To | Protocol | Why |
 | --- | --- | --- | --- |
 | Browser | Caddy | HTTPS (HSTS) | Every page and api call. The browser talks to no other host, except the top-level redirect to Google at sign-in. |
-| Caddy | web, api | HTTP on `private-net` | Reverse proxy |
+| Caddy | web, api | HTTPS on `private-net`, checked against the internal CA | Reverse proxy |
+| web | api | HTTPS on `private-net`, checked against the internal CA | Pages that load data on the server |
 | api | Google (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`) | HTTPS on `egress-net` | Sign-in with Google |
 | api | Brevo SMTP relay | SMTP with STARTTLS required on `egress-net` | Sign-up and reset codes |
-| api, worker | Postgres, Valkey, RustFS (S3) | TCP on `private-net` | Data, queue and short-lived state, report files |
-| worker | Gotenberg | HTTP on `private-net` | PDF rendering |
+| api, worker | Postgres, Valkey, RustFS (S3) | TLS on `private-net` (Postgres `verify-full`, `rediss://`, HTTPS), checked against the internal CA | Data, queue and short-lived state, report files |
+| worker | Gotenberg | HTTPS on `private-net`, checked against the internal CA, with basic auth | PDF rendering |
 | backup (optional) | Off-site S3 bucket | HTTPS on `egress-net` | Backups |
 
 No user can make the backend connect to a place of their choice: every destination comes from configuration, and no request field becomes a URL or a host. Only the api and the optional backup are on `egress-net`; the worker, web and Gotenberg cannot reach the internet ([`compose_test.sh`](../../deploy/test/compose_test.sh) checks it).
