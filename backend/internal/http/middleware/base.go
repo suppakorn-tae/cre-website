@@ -110,20 +110,37 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// Logger writes one structured line per request.
+type logAccountKey struct{}
+
+// SetLogAccount names the signed-in account on the request log line (ASVS
+// V16.2.1: who did it). Session calls it, and so do the handlers that sign
+// an account in. It records only the account id, never the e-mail.
+func SetLogAccount(ctx context.Context, accountID string) {
+	if p, ok := ctx.Value(logAccountKey{}).(*string); ok {
+		*p = accountID
+	}
+}
+
+// Logger writes one structured line per request: when, where from, what
+// and the outcome, plus the account once SetLogAccount named it.
 func Logger(l *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-			next.ServeHTTP(sw, r)
-			l.LogAttrs(r.Context(), slog.LevelInfo, "request",
+			var account string
+			next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), logAccountKey{}, &account)))
+			attrs := []slog.Attr{
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", sw.status),
 				slog.Duration("duration", time.Since(start)),
 				slog.String("client_ip", ClientIP(r.Context())),
-			)
+			}
+			if account != "" {
+				attrs = append(attrs, slog.String("account_id", account))
+			}
+			l.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 		})
 	}
 }

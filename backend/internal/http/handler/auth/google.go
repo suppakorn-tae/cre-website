@@ -201,6 +201,7 @@ func (h *googleHandler) callback(w http.ResponseWriter, r *http.Request) {
 		slog.ErrorContext(r.Context(), "google callback failed", "error", err)
 	}
 	if out.Session != nil {
+		middleware.SetLogAccount(r.Context(), out.Session.AccountID)
 		replaceSession(w, r, h.sessions, out.Session.Token, out.Session.Expires, false)
 	}
 	if out.PendingToken != "" {
@@ -251,6 +252,7 @@ func (h *googleHandler) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookie(w, googlePendingCookie, "", -time.Second)
+	middleware.SetLogAccount(r.Context(), res.AccountID)
 	replaceSession(w, r, h.sessions, res.Token, res.Expires, false)
 	terms := acc.TermsAcceptedAt.UTC()
 	writeJSON(w, http.StatusCreated, api.AuthSession{
