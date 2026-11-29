@@ -53,6 +53,7 @@ const PAGES: Page[] = [
     texts: ['RM รายตัวชี้วัด', 'เลือกแล้ว 4 จาก 10'],
   },
   { name: 'account', path: '/account', texts: ['บัญชีของฉัน', 'วิธีเข้าสู่ระบบ'] },
+  { name: 'devices', path: '/account/devices', texts: ['อุปกรณ์ที่เข้าสู่ระบบ', 'Chrome บน Windows'] },
   { name: 'admin users', path: '/admin/users', texts: ['จัดการผู้ใช้', 'engineer20@example.co.th'] },
   {
     name: 'admin user',
