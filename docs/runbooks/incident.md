@@ -26,14 +26,19 @@ pseudonym, never by e-mail.
 
 ## 2. Save the evidence first
 
-Container logs live only as long as the container. `deploy.sh up` recreates
-a container when its image or settings change, and its old log is gone. Save
-the logs before any restart, redeploy or roll back:
+Production containers log to the host journal, which keeps them after a
+container is recreated, for the retention set in
+[Logs](deploy.md#logs) (90 days by default). If logs are shipped, the log
+host has a copy the app host cannot change. Still save a copy for the
+incident record before any restart, redeploy or roll back:
 
 ```sh
 mkdir -p ~/incident && chmod 700 ~/incident
 deploy/backup/deploy.sh logs --no-color --timestamps api worker web caddy \
   > ~/incident/logs-$(date -u +%Y%m%dT%H%MZ).txt
+# Everything the app's containers wrote since a time, also from removed ones:
+journalctl -o json --since '2026-11-28 00:00 UTC' -t cre.cre-api-1 -t cre.cre-worker-1 \
+  -t cre.cre-web-1 -t cre.cre-caddy-1 > ~/incident/journal.json
 ```
 
 Save the admin actions since a start time (the audit log is append-only for
