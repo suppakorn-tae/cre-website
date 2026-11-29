@@ -240,7 +240,10 @@ func (r *reader) idle(key string, def time.Duration, ttlKey string, ttl time.Dur
 	case d > ttl && set:
 		r.errs = append(r.errs, fmt.Errorf("%s: must not be longer than %s (%s)", key, ttlKey, ttl))
 	case d > ttl:
-		d = ttl
+		d = ttl // the default, cut to the lifetime
+		if d < MinIdleTimeout {
+			r.errs = append(r.errs, fmt.Errorf("%s: %s (%s) is shorter than the %s idle floor", key, ttlKey, ttl, MinIdleTimeout))
+		}
 	}
 	return d
 }

@@ -324,6 +324,9 @@ func TestLoadAPIRejectsBadIdleTimeout(t *testing.T) {
 		"past the ttl":    {"SESSION_TTL": "1h", "SESSION_IDLE_TIMEOUT": "2h"},
 		"remember floor":  {"REMEMBER_IDLE_TIMEOUT": "30s"},
 		"remember ttl":    {"REMEMBER_TTL": "7d", "REMEMBER_IDLE_TIMEOUT": "8d"},
+		// The default idle is cut to the lifetime; the cut must not go
+		// under the floor.
+		"short ttl, default idle": {"SESSION_TTL": "2m"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			extra["APP_ENV"] = "development"
