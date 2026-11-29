@@ -27,6 +27,8 @@ Every limit is a fixed window counted in Valkey, so all api replicas share one c
 | Google sign-in routes | `RL_GOOGLE_IP` | client IP | 30 per 15 min |
 | `PUT /account/password` | `RL_ACCOUNT_PASSWORD` | account | 10 per 15 min |
 | `DELETE /account` | `RL_ACCOUNT_DELETE` | account | 5 per 15 min |
+| `DELETE /account/sessions/{id}`, `DELETE /account/sessions/others` | `RL_ACCOUNT_SESSIONS` | account | 30 per 15 min |
+| `GET /account/sessions` | `RL_ACCOUNT_SESSIONS_LIST` | account | 120 per 15 min |
 | `POST …/reports` | `RL_REPORT_REQUEST` | account | 10 per 10 min |
 
 Where the limits are declared: [`login_routes.go`](../../backend/internal/http/handler/auth/login_routes.go), [`register_handler.go`](../../backend/internal/http/handler/auth/register_handler.go), [`google.go`](../../backend/internal/http/handler/auth/google.go), [`account/routes.go`](../../backend/internal/http/handler/account/routes.go) and [`wire.go`](../../backend/internal/http/wire.go). The test [`TestEveryDeclaredRateLimitIsTested`](../../backend/internal/securitytest/ratelimit_test.go) fails when a new limit has no test.
@@ -118,13 +120,13 @@ All four end in the same session token, so every signed-in request gets the same
 | Absolute lifetime, "keep me logged in" | 30 days | `REMEMBER_TTL` |
 | Inactivity timeout, normal sign-in | 30 minutes | `SESSION_IDLE_TIMEOUT` |
 | Inactivity timeout, "keep me logged in" | 7 days | `REMEMBER_IDLE_TIMEOUT` |
-| Sessions per account | No limit; each is listed on the account's devices page | none |
+| Sessions per account | 20; a new sign-in over the limit signs out the one signed in longest ago. Each is listed on the account's devices page | none (constant `MaxDevices`) |
 
 * **Inactivity (V7.3.1).** A session not used for its idle timeout ends: the next request gets 401 and the web app sends the user to log in with a notice. Use moves the deadline at most once a minute, so the session ends between 29 and 30 minutes after its last request. "Keep me logged in" gets 7 days: the user chose to trust that device, and 7 days still ends a forgotten device long before its 30-day lifetime. Each timeout is at least 5 minutes and at most its lifetime ([architecture decisions v2.16][decisions-sessions]).
-* **Your devices (V7.5.2).** The account's devices page lists every signed-in device (browser, operating system, network, sign-in time, last use) and signs out any other one, or all others, at once. Each sign-out writes an audit log row.
+* **Your devices (V7.5.2).** The account's devices page lists every signed-in device (browser, operating system, network, sign-in time, last use) and signs out any other one, or all others, at once. Each sign-out writes an audit log row. That row keeps the device data of the sessions it ended (browser, operating system, /24 or /48 network, sign-in time, session ids) in `old_value`, and admins can read it on the audit page (`/admin/audit-log`); the raw User-Agent and the full IP address are never stored for a session.
 * The lifetime is absolute: using a session never extends it ([`TestUseDoesNotExtendTheSession`](../../backend/internal/service/session/session_test.go)). A new sign-in, a password change and a change of sign-in method give a new token.
 * **Deviation from NIST SP 800-63B (V7.1.1).** 800-63B (revision 3, section 4) asks AAL1 to re-authenticate at least every 30 days whatever the activity, with no inactivity limit, and AAL2 every 12 hours and after 30 minutes of inactivity. The app's sign-in is single-factor (AAL1), and both defaults are within the AAL1 limit. The 30-minute inactivity timeout of a normal sign-in also meets the AAL2 figure; the 7 days of "keep me logged in" is a deliberate choice for a device the user trusts.
-* **Parallel sessions (V7.1.2).** An account may be signed in on any number of devices. Each sign-in has its own token. Log out ends only that one. A password change, a reset, a change of sign-in method, deactivation and deletion end all of them (the session version, [architecture decisions][decisions-sessions]).
+* **Parallel sessions (V7.1.2).** An account may be signed in on up to 20 devices at once; a new sign-in over that signs out the one signed in longest ago. Each sign-in has its own token. Log out ends only that one. A password change, a reset, a change of sign-in method, deactivation and deletion end all of them (the session version, [architecture decisions][decisions-sessions]).
 * **Google and our session (V7.1.3, V7.6.1).** Google is used only at the moment of sign-in. Our session does not follow Google's: signing out of Google does not end it, and our log out does not sign the user out of Google. Neither side is told about the other's session, and there is no single sign-on or back-channel logout.
 * **Ending sessions as an admin (V7.4.5).** Deactivating a user ends all of that user's sessions at once. Reactivation does not bring them back. To end every session of every user, replace `SESSION_SECRET` and restart the api: every token in use stops verifying.
 
