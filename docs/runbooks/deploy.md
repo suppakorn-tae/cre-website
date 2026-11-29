@@ -149,7 +149,10 @@ How they reach the containers:
   mode 0400). The api, worker and migrate read `NAME_FILE`; Postgres reads
   `POSTGRES_PASSWORD_FILE` and RustFS reads `RUSTFS_ACCESS_KEY_FILE`.
   `docker inspect` and `docker compose config` show no secret values in a
-  container's settings.
+  container's configured environment. (A start script may export its own
+  secret to its own process, as the Gotenberg one does, and the Go programs
+  set the values they loaded, so a child process of those inherits them. Only
+  someone who can already read the container's files can see them.)
 - **Only what each service needs.** `compose_test.sh` checks this list:
 
   | Service | From `.env.prod` | From the `keys` volume (`/run/cre`) |
@@ -168,7 +171,8 @@ How they reach the containers:
   worker sign in as `api` and `worker`, and `worker` can touch only the job
   queue (`asynq:*`). Gotenberg's render routes need its password. The api and
   worker use the RustFS user `cre-app`, which can only read, write and delete
-  objects under `reports/` and `exports/` of the app bucket; the root key
+  objects under `reports/` and `exports/` of the app bucket (and list only
+  under those two prefixes); the root key
   stays with rustfs and `s3-init`. The mirror job reads `reports/` with
   `cre-mirror`.
 
@@ -199,9 +203,12 @@ deploy/backup/deploy.sh up -d
 deploy/backup/deploy.sh restart valkey gotenberg api worker
 ```
 
-`up` runs `s3-init`, which gives the RustFS users their new keys; the restart
-loads the new passwords. With backup on, restart `backup` too. Report jobs
-and S3 calls fail for the few seconds between `up` and the restart. The
+`up` runs `s3-init`, which gives the RustFS users `cre-app` and `cre-mirror`
+their new secrets; the restart loads the new passwords. The old S3 secrets
+stop working at once. The RustFS access keys (the user names) do not change,
+so no old user is left behind, and `s3-init` also removes any other RustFS
+user it finds. With backup on, restart `backup` too. Report jobs and S3 calls
+fail for the few seconds between `up` and the restart. The
 secrets in `.env.prod` are rotated with the table in
 [incident.md](incident.md#4-rotate-secrets).
 

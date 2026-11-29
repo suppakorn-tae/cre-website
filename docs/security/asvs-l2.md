@@ -46,7 +46,7 @@ Each fix is its own PR, with a comment on IO-287.
 | V3.4.6, V4.1.2, V13.4.4, V14.3.2 | Caddy: `frame-ancestors` on every response, HTTPS redirect for pages only, no TRACE, `no-store` on the api | [#322][pr322] |
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
-| V13.2.1, V13.2.2, V13.3.1 | Valkey ACL users per service, Gotenberg basic auth, a least-privilege RustFS user for the app; secrets as files, never in a container's environment | [#333][pr333] |
+| V13.2.1, V13.2.2, V13.3.1 | Valkey ACL users per service, Gotenberg basic auth, a least-privilege RustFS user for the app; secrets as files, never in a container's configured environment | [#333][pr333] |
 | V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
 | V2.1.3, V6.1.3, V7.1.x, V11.1.x, V13.1.1, V14.1.x, V15.1.3, V16.1.1 | Sign-in and sessions, business limits, costly functions, data classification, keys, log inventory and communication written down in [`policies.md`](policies.md) | this change |
 
