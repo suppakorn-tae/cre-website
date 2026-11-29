@@ -110,6 +110,11 @@ rule escaping "s/^APP_DB_PASSWORD=.*/APP_DB_PASSWORD=ab@c\\/d/" "URL escaping"
 rule url-mismatch "s/^DATABASE_URL=.*/DATABASE_URL=postgres:\\/\\/cre_app:other@db:5432\\/cre/" "DATABASE_URL does not"
 rule migrate-mismatch "s/^MIGRATE_DATABASE_URL=.*/MIGRATE_DATABASE_URL=postgres:\\/\\/cre_owner:other@db:5432\\/cre/" "MIGRATE_DATABASE_URL does not"
 rule sslmode-disable "s/^\(DATABASE_URL=.*\)$/\1?sslmode=disable/" "DATABASE_URL sets sslmode"
+rule sslmode-twice "s/^\(DATABASE_URL=.*\)$/\1?sslmode=disable\&sslmode=verify-full/" "DATABASE_URL sets sslmode"
+rule sslmode-after-option "s/^\(MIGRATE_DATABASE_URL=.*\)$/\1?application_name=x\&sslmode=require/" "MIGRATE_DATABASE_URL sets sslmode"
+mk r_ssl_ok.env "s/^\(DATABASE_URL=.*\)$/\1?sslmode=verify-full/"
+bash "$script" --check r_ssl_ok.env >/dev/null 2>&1
+t "check accepts sslmode=verify-full" test $? -eq 0
 rule short-session "s/^SESSION_SECRET=.*/SESSION_SECRET=abc/" "SESSION_SECRET is shorter"
 rule short-cipher "s/^BACKUP_CIPHER_PASS=.*/BACKUP_CIPHER_PASS=abc/" "BACKUP_CIPHER_PASS is shorter"
 rule idle-typo "s/^SESSION_IDLE_TIMEOUT=.*/SESSION_IDLE_TIMEOUT=30min/" "SESSION_IDLE_TIMEOUT is not a duration"
