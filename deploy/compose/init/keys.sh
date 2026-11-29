@@ -136,10 +136,23 @@ ca=$master/tls/ca
 # fresh <cert> <days>: the certificate is still valid for that many days.
 fresh() { openssl x509 -checkend $(($2 * 86400)) -noout -in "$1" >/dev/null 2>&1; }
 
+# pair_ok <dir>: the CA key in the folder belongs to the CA certificate. The
+# two files are replaced one after the other, so a crash in between would
+# leave a mismatch; the next run sees it here and makes a new CA.
+pair_ok() {
+  [ -s "$1/ca.key" ] && [ -s "$1/ca.crt" ] &&
+    [ "$(openssl x509 -in "$1/ca.crt" -noout -pubkey 2>/dev/null)" = "$(openssl pkey -in "$1/ca.key" -pubout 2>/dev/null)" ]
+}
+
 mkdir -p "$ca"
-if [ "$rotate_tls" = 1 ] || ! fresh "$ca/ca.crt" 60 || [ ! -s "$ca/ca.key" ]; then
+if [ "$rotate_tls" = 1 ] || ! fresh "$ca/ca.crt" 60 || ! pair_ok "$ca"; then
+  # An X.509 name constraint limits only the name types it lists, so DNS is
+  # permitted for the six services, every IP address is excluded, and email
+  # and URI names are limited to a name that exists nowhere.
   constraints=
   for s in $servers; do constraints="$constraints${constraints:+,}permitted;DNS:$s"; done
+  constraints="$constraints,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
+  constraints="$constraints,permitted;email:none.invalid,permitted;URI:none.invalid"
   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
     -days "$ca_days" -subj "/CN=cre internal CA" -keyout "$ca/ca.key.tmp" -out "$ca/ca.crt.tmp" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
