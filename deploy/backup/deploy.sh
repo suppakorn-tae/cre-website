@@ -199,6 +199,7 @@ esac
 # subpath when it creates a container, and Compose may create every
 # container before the keys service has run, so the folders must exist.
 if [ "${1:-}" = up ]; then
+  sh "$root/deploy/check-docker.sh"
   # shellcheck disable=SC2086
   docker compose $files run --rm keys
 fi

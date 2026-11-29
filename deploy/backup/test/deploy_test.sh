@@ -25,7 +25,9 @@ case "$1" in
     case "$3" in *"${STUB_MISSING:-@none@}"*) exit 1 ;; esac
     ;;
   image) printf '%s@%s\n' "${5%:*}" "$(dig "$5")" ;;
+  version) echo "${STUB_ENGINE:-29.0.0}" ;;
   compose)
+    if [ "$2" = version ]; then echo "${STUB_COMPOSE:-2.40.0}"; exit 0; fi
     echo "compose $* api=${IMAGE_DIGEST_API:-} web=${IMAGE_DIGEST_WEB:-}" >>"$DOCKER_LOG"
     echo "api=${CRE_REV_API:-} worker=${CRE_REV_WORKER:-} db=${CRE_REV_DB:-} rustfs=${CRE_REV_RUSTFS:-}" >"$DOCKER_LOG.rev"
     ;;
