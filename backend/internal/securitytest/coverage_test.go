@@ -54,6 +54,11 @@ var covered = map[string]route{
 	"DELETE /account":        {access: accessSession},
 	"PUT /account/password":  {access: accessSession},
 	"DELETE /account/google": {access: accessSession},
+	// Sessions page: only the caller's own registry is read, so another
+	// account's session id is 404 (TestSessionsListAndEnd).
+	"GET /account/sessions":           {access: accessSession},
+	"DELETE /account/sessions/others": {access: accessSession},
+	"DELETE /account/sessions/{}":     {access: accessSession, path: static("/account/sessions/unknown-session-id-0001")},
 
 	"GET /admin/audit-log":            {access: accessAdmin},
 	"GET /admin/audit-log/{}":         {access: accessAdmin, path: static("/admin/audit-log/0193a5c2-7b1e-4c3a-9d4f-2a6b8e1f5c70")},

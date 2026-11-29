@@ -29,6 +29,10 @@ const (
 	ImpactTableEdit Action = "impact_table_edit"
 	ExportRequest   Action = "export_request"
 	ExportDownload  Action = "export_download"
+	// Sign-outs from the sessions page (architecture decisions v2.16). The
+	// actor is the account owner, not an admin.
+	SessionRevoke       Action = "session_revoke"
+	SessionRevokeOthers Action = "session_revoke_others"
 )
 
 // Entry is one admin action. Old and New are marshalled to jsonb; nil stores
@@ -57,6 +61,10 @@ type (
 func WithAdmin(ctx context.Context, id uuid.UUID) context.Context {
 	return context.WithValue(ctx, adminKey{}, id)
 }
+
+// WithActor returns ctx carrying the account that acts on its own sessions.
+// It fills the same admin_id column: that column names the actor.
+func WithActor(ctx context.Context, id uuid.UUID) context.Context { return WithAdmin(ctx, id) }
 
 // WithClientIP returns ctx carrying the client address resolved by RealIP.
 func WithClientIP(ctx context.Context, ip string) context.Context {

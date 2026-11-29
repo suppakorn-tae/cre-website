@@ -4,7 +4,7 @@ import { createOpenApiHttp } from 'openapi-msw';
 import type { components, paths } from '@/lib/api/generated/schema';
 
 import type { AuditEntry } from './api';
-import { AUDIT_ACTIONS } from './filters';
+import type { AuditAction } from './filters';
 
 // Feature-local mock of the admin audit endpoints. The shared handler list is
 // not ours to edit, so `AuditMocks` adds these to the running worker instead.
@@ -34,7 +34,7 @@ export const mockAdmins: AdminUser[] = [
   adminUser(ADMIN_TWO, 'admin2@cre.ac.th'),
 ];
 
-const targets: Record<string, [string, string]> = {
+const targets: Partial<Record<AuditAction, [string, string]>> = {
   user_role_change: ['account', 'user-1042'],
   user_deactivate: ['account', 'user-1187'],
   user_reactivate: ['account', 'user-1187'],
@@ -50,8 +50,10 @@ const isChange = (action: string) =>
   !['export_request', 'export_download', 'user_deactivate', 'user_reactivate'].includes(action);
 
 function makeEntry(id: number): AuditEntry {
-  const action = AUDIT_ACTIONS[id % AUDIT_ACTIONS.length];
-  const [target_type, target_id] = targets[action];
+  // The admin actions only, so the sample rows stay the same as actions are added.
+  const actions = Object.keys(targets) as AuditAction[];
+  const action = actions[id % actions.length];
+  const [target_type, target_id] = targets[action] ?? ['account', 'user-1042'];
   const admin = id % 7 === 0 ? null : id % 2 === 0 ? mockAdmins[0] : mockAdmins[1];
   // Entry 1 is the oldest; ids grow with time, one entry per 7 hours from 1 Oct 2026.
   const occurred = new Date(Date.UTC(2026, 9, 1) + id * 7 * 3_600_000);

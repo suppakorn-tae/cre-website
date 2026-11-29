@@ -123,6 +123,8 @@ schemas:
       - impact_table_edit
       - export_request
       - export_download
+      - session_revoke
+      - session_revoke_others
 parameters:
   Page:
     name: page
