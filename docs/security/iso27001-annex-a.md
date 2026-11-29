@@ -12,9 +12,9 @@ Related: [ASVS Level 1 checklist](asvs-l1.md), [OWASP Top 10 mapping](owasp-top-
 
 | Status | Controls |
 | --- | ---: |
-| Met | 35 |
-| Partly met | 14 |
-| Not met | 2 |
+| Met | 39 |
+| Partly met | 11 |
+| Not met | 1 |
 | **Mapped to the software** | **51** |
 | Organisational (not covered by this repo) | 42 |
 | **Total** | **93** |
@@ -36,6 +36,9 @@ Test names in backticks are Go, Vitest or Playwright tests in the linked file. I
 | 8.16 | Failed sign-ins and rate-limit hits were not in the metrics | `auth_login_failures_total` and `http_rate_limited_total` ([#314](https://github.com/suppakorn-tae/cre-website/pull/314)) |
 | 5.24–5.28 | No written incident procedure | [Incident runbook][incident] ([#316](https://github.com/suppakorn-tae/cre-website/pull/316)) |
 | 5.21 | Most GitHub Actions ran by a moving major tag | Every action pinned to a commit SHA ([#317](https://github.com/suppakorn-tae/cre-website/pull/317)) |
+| 6.8 | No way to report a vulnerability (G6) | A repository admin turned on GitHub private vulnerability reporting; [`SECURITY.md`][security-md] says how to report and what happens next |
+| 8.29 | `zap` was not a required check (G10) | A repository admin made `zap` a required check on `main` |
+| 8.4, 8.32 | Branch protection required no approving review (G11) | A repository admin made `main` require one approving review |
 
 ## 5 Organisational controls
 
@@ -66,7 +69,7 @@ Test names in backticks are Go, Vitest or Playwright tests in the linked file. I
 
 | ID and name | How we meet it | Proof | Status |
 | --- | --- | --- | --- |
-| 6.8 Information security event reporting | Users can quote the request id from any error so the team can find it in the logs. There is no channel for reporting a vulnerability: no `SECURITY.md`, and GitHub private vulnerability reporting is off ([gap G6](#open-gaps)). | `TestNotFoundUsesEnvelopeWithRequestID` in [router_test.go][router-test] | Not met |
+| 6.8 Information security event reporting | Users can quote the request id from any error so the team can find it in the logs. Anyone can report a vulnerability privately through GitHub private vulnerability reporting (on since 29 Nov 2026); [`SECURITY.md`][security-md] explains how, the response times and the supported versions. | `TestNotFoundUsesEnvelopeWithRequestID` in [router_test.go][router-test]; [SECURITY.md][security-md]; `gh api repos/suppakorn-tae/cre-website/private-vulnerability-reporting` answers `{"enabled":true}` | Met |
 
 ## 8 Technological controls
 
@@ -74,7 +77,7 @@ Test names in backticks are Go, Vitest or Playwright tests in the linked file. I
 | --- | --- | --- | --- |
 | 8.2 Privileged access rights | Admin is a role in the database, never in the token; there is no admin sign-up; every admin action is audited. In the database, only `migrate` uses the owner role; the api and worker use `cre_app` and warn (or refuse, with `DB_REQUIRE_APP_ROLE=true` in production) when they connect with more rights. | `TestRequireRole` in [session_test.go][mw-session-test]; [Database roles][deploy-db-roles]; [dbrole.go][dbrole]; `TestCheck` in [dbrole_test.go][dbrole-test]; `TestRequireAppRole` in [config_test.go][config-test] | Met |
 | 8.3 Information access restriction | Every project, version, answer, result, report and job query is scoped to the session user; a foreign or soft-deleted id answers 404. Admins see project and version counts only. | `TestObjectLevelAuthorisation`, `TestListsOnlyShowOwnProjects`, `TestSoftDeletedProjectIs404`, `TestDashboardPanelsOnlyShowOwnProjects` in [security_test.go][sectest]; `TestListSearchAndCountsOnly` in [users_integration_test.go][admin-users-h-test] | Met |
-| 8.4 Access to source code | `main` is protected: five required status checks, enforced for everyone (`gh api repos/suppakorn-tae/cre-website/branches/main --jq .protection`). Changes arrive only through PRs; CODEOWNERS names the owner. One approving review, and a human merge for hotspot paths, are required by AGENTS.md and CONTRIBUTING but not enforced: branch protection has no required pull request reviews ([gap G11](#open-gaps)). | [Required checks][contrib-checks]; [merge rules][contrib-merge]; [CODEOWNERS][codeowners] | Partly met |
+| 8.4 Access to source code | `main` is protected: six required status checks and one approving review, enforced for everyone (`gh api repos/suppakorn-tae/cre-website/branches/main --jq .protection`, admin only). Changes arrive only through PRs; CODEOWNERS names the owner. The human merge for hotspot paths is a rule in CONTRIBUTING, not a branch protection setting. | [Required checks][contrib-checks]; [merge rules][contrib-merge]; [CODEOWNERS][codeowners] | Met |
 | 8.5 Secure authentication | Rate limits per IP and per e-mail, same answer and timing for every failure, server-checked sessions in httpOnly Secure cookies, CSRF checks, Google sign-in with PKCE, state and nonce. No second factor ([gap G7](#open-gaps)). | [policies: anti-automation][policies-rl]; [ratelimit_test.go][sectest-rl]; `TestLoginTimingSimilar` in [login_test.go][login-test]; `TestCSRFOnEveryMutation` in [security_test.go][sectest]; [oidc.go][oidc] | Partly met |
 | 8.6 Capacity management | p95 under 1 s at 100 virtual users on 2 vCPU; CPU and memory limits per service in production; rate limits; per-user project and version limits; worker queues are separate so exports cannot starve reports. | [RESULTS.md][loadtest]; [compose.prod.yaml][compose-prod]; `TestLoadAPILimits` in [config_test.go][config-test] | Met |
 | 8.8 Management of technical vulnerabilities | `govulncheck` fails the required `backend` job and runs nightly; `gosec` runs in golangci-lint; Dependabot security PRs; fix time frames by severity. npm has no CI gate and images are not scanned ([gap G8](#open-gaps)). | [ci.yml][ci]; [ci-e2e.yml][ci-e2e]; [.golangci.yml][golangci]; [policies: dependency remediation][policies-deps] | Partly met |
@@ -97,9 +100,9 @@ Test names in backticks are Go, Vitest or Playwright tests in the linked file. I
 | 8.26 Application security requirements | Security and privacy requirements are in the spec (NFR-02, NFR-03) and verified row by row against ASVS. | [requirements][requirements]; [asvs-l1.md](asvs-l1.md) | Met |
 | 8.27 Secure system architecture and engineering principles | Layers point downward; authorisation in services and repositories; no admin bypass; results stored at submit and never recalculated on read; security checks fail closed; least-privilege database roles; segregated networks. | [architecture decisions][ad]; [owasp-top-10.md: A06](owasp-top-10.md#a062025-insecure-design) | Met |
 | 8.28 Secure coding | sqlc-generated queries with parameters only; `html/template` and React escaping; no `eval`, no OS commands; typed handlers generated from the contract; `gosec`, golangci-lint, ESLint and TypeScript strict in CI. | [.golangci.yml][golangci]; [ci.yml][ci]; [owasp-top-10.md: A05](owasp-top-10.md#a052025-injection) | Met |
-| 8.29 Security testing in development and acceptance | Security tests run the real router against Postgres and Valkey on every backend change; responses are checked against the contract; every e2e spec fails on a CSP violation; the ZAP baseline scan fails on medium or high alerts. `zap` is not a required check ([gap G10](#open-gaps)). | [security_test.go][sectest]; [contract.go][contract]; [e2e/zap/scan.sh][zap]; [ci-e2e.yml][ci-e2e] | Partly met |
+| 8.29 Security testing in development and acceptance | Security tests run the real router against Postgres and Valkey on every backend change; responses are checked against the contract; every e2e spec fails on a CSP violation; the ZAP baseline scan fails on medium or high alerts, and `zap` is a required check on `main`, so a failing scan blocks the merge. An active scan is proposed in [asvs-l2.md](asvs-l2.md#proposal-zap-active-scan) but not run. | [security_test.go][sectest]; [contract.go][contract]; [e2e/zap/scan.sh][zap]; [ci-e2e.yml][ci-e2e]; [Required checks][contrib-checks] | Met |
 | 8.31 Separation of development, test and production environments | Separate compose overlays for dev, e2e and production, each with its own env file. Production runs pinned images and refuses to start without real secrets; Mailpit and lifted rate limits exist only in dev and e2e; staging is a separate deploy. | [compose.yaml][compose-dev]; [compose.test.yaml][compose-test-yaml]; [compose.prod.yaml][compose-prod]; [dev.md][dev]; [Every deploy][deploy-every] | Met |
-| 8.32 Change management | Every change is a PR with a template, Conventional Commit titles and five required checks. The one approving review and the human merge for hotspots are a convention, not enforced by branch protection ([gap G11](#open-gaps)); releases are SemVer tags on built images; each deploy is logged with its digests; roll back is documented. | [CONTRIBUTING.md][contrib]; [pull_request_template.md][pr-template]; [pr-lint.yml][pr-lint]; [Cut a release][deploy-release]; [Roll back][deploy-rollback] | Partly met |
+| 8.32 Change management | Every change is a PR with a template, Conventional Commit titles, six required checks and one approving review, both enforced by branch protection. The human merge for hotspots is a CONTRIBUTING rule; releases are SemVer tags on built images; each deploy is logged with its digests; roll back is documented. | [CONTRIBUTING.md][contrib]; [pull_request_template.md][pr-template]; [pr-lint.yml][pr-lint]; [Cut a release][deploy-release]; [Roll back][deploy-rollback] | Met |
 | 8.33 Test information | Backend tests start a fresh Postgres in a container and build their data with fixtures; the e2e stack signs up its own users; the only seed is the indicator catalogue. No production data is used in tests; research data leaves only pseudonymised. | [postgres.go][testutil-pg]; [fixtures_account.go][fixtures]; [global-setup.ts][e2e-setup]; [seed][seed] | Met |
 | 8.34 Protection of information systems during audit testing | ZAP and load tests run against the local e2e and load-test stacks, never production. The restore check restores into a scratch instance and deletes it; investigating a mistake restores to a separate instance. | [dev.md: D1][dev-e2e]; [dev.md: E][dev-load]; [Scenario C][restore-c] | Met |
 
@@ -116,7 +119,7 @@ Some of these touch the product: the suppliers in 5.19–5.23 are GitHub (code, 
 
 ## Open gaps
 
-What the repo cannot close. Each one has a comment on the issue that explains why.
+What the repo cannot close. Each one has a comment on the issue that explains why. G6, G10 and G11 are closed; see [Resolved gaps](#resolved-gaps).
 
 | # | Controls | Gap | Why not fixed here | Who can close it |
 | --- | --- | --- | --- | --- |
@@ -125,14 +128,20 @@ What the repo cannot close. Each one has a comment on the issue that explains wh
 | G3 | 5.30, 8.13 | No restore drill is recorded, and staging may run without backups. | A drill is an operations task on a spare host (Scenario A each quarter); the automatic restore check exists. | Operations |
 | G4 | 5.29, 8.14 | One host, one Postgres primary, one Valkey: no failover. | A hosting and cost decision. The tiers that hold no state can already run as replicas ([Scalability][ad-scale]). | Project owner |
 | G5 | 5.34 | No legal review of the PDPA retention notice and terms is in the repo, and no data protection officer is named. | Legal and organisational. | Project owner |
-| G6 | 6.8 | No way to report a vulnerability: no `SECURITY.md`, and GitHub private vulnerability reporting is off. | Turning on private reporting is a repository setting that only an admin can change, and a `SECURITY.md` needs an agreed contact. | Repository admin |
 | G7 | 8.5 | No second factor, not even for admins. | A product decision. It is a Level 2 question in part 1 of the same issue (ASVS 5.0 Level 2). | Product owner |
 | G8 | 8.8 | npm dependencies have no CI gate like `govulncheck`, and the images are not scanned. | Being handled in part 1 of the same issue (dependencies and SBOM), so it is not done twice. | Part 1 |
 | G9 | 8.16 | No alert rules, alert receiver or monitoring system ship with the repo. The counters are there ([metrics.go][metrics]). | Needs a decision on where Prometheus (or a hosted service) runs and who gets alerts. | Project owner, then an infra issue |
-| G10 | 8.29 | `zap` is not a required check, so a failing scan does not block a merge. An active scan is not run. | Required checks are a repository setting that only an admin can change. The active scan is proposed in part 1 of the same issue. | Repository admin |
-| G11 | 8.4, 8.32 | Approving review is required by AGENTS.md but not enforced by branch protection (admin setting). `main` requires five status checks and no pull request reviews, so a PR can merge without approval. | Required pull request reviews are a branch protection setting that only an admin can change. | Repository admin |
+
+### Resolved gaps
+
+| # | Controls | Gap | How it was closed |
+| --- | --- | --- | --- |
+| G6 | 6.8 | No way to report a vulnerability. | On 29 Nov 2026 a repository admin turned on GitHub private vulnerability reporting, and [`SECURITY.md`][security-md] explains how to use it. |
+| G10 | 8.29 | `zap` was not a required check. | On 29 Nov 2026 a repository admin made `zap` a required check on `main`. The active scan is still only a proposal. |
+| G11 | 8.4, 8.32 | Branch protection required no approving review. | On 29 Nov 2026 a repository admin made `main` require one approving review. |
 
 [ad]: ../specs/architecture/cre-architecture-decisions.md
+[security-md]: ../../SECURITY.md
 [ad-net]: ../specs/architecture/cre-architecture-decisions.md#networking--routing
 [ad-db]: ../specs/architecture/cre-architecture-decisions.md#database
 [ad-accounts]: ../specs/architecture/cre-architecture-decisions.md#accounts-sign-in-sessions
