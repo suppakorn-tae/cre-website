@@ -108,17 +108,37 @@ func (h *googleHandler) setCookie(w http.ResponseWriter, name, value string, max
 	})
 }
 
-// sessionAccount is the account of a valid session cookie, or "".
-func (h *googleHandler) sessionAccount(r *http.Request) (string, error) {
+// sessionPrincipal is the caller of a valid session cookie; AccountID is ""
+// without one.
+func (h *googleHandler) sessionPrincipal(r *http.Request) (session.Principal, error) {
 	c, err := r.Cookie(h.sessions.CookieName())
 	if err != nil || c.Value == "" {
-		return "", nil
+		return session.Principal{}, nil
 	}
 	p, err := h.sessions.Authenticate(r.Context(), c.Value)
 	if errors.Is(err, session.ErrInvalidToken) || errors.Is(err, session.ErrExpired) || errors.Is(err, session.ErrRevoked) {
-		return "", nil
+		return session.Principal{}, nil
 	}
+	return p, err
+}
+
+// sessionAccount is the account of a valid session cookie, or "".
+func (h *googleHandler) sessionAccount(r *http.Request) (string, error) {
+	p, err := h.sessionPrincipal(r)
 	return p.AccountID, err
+}
+
+// endOtherSessions signs the account out everywhere after a sign-in method
+// was added or removed (ASVS V7.4.3), and gives this device a fresh cookie,
+// as a password change does.
+func endOtherSessions(w http.ResponseWriter, r *http.Request, sessions *session.Service, p session.Principal) error {
+	v, err := sessions.BumpVersion(r.Context(), p.AccountID)
+	if err != nil {
+		return err
+	}
+	tok, exp := sessions.Issue(p.AccountID, v, p.Remember)
+	sessions.SetCookie(w, tok, exp, p.Remember)
+	return nil
 }
 
 // start serves POST /auth/google/start (startGoogleAuth). The state is also
@@ -165,11 +185,17 @@ func (h *googleHandler) callback(w http.ResponseWriter, r *http.Request) {
 		in.State = "" // not started in this browser
 	}
 	h.setCookie(w, googleStateCookie, "", -time.Second)
-	acct, err := h.sessionAccount(r)
-	in.SessionAccount = acct
+	caller, err := h.sessionPrincipal(r)
+	in.SessionAccount = caller.AccountID
 	out := svc.CallbackOutcome{Result: svc.ResultFailed}
 	if err == nil {
 		out, err = h.svc.Callback(r.Context(), in)
+	}
+	if err == nil && out.Intent == svc.IntentLink && out.Result == svc.ResultLinked && caller.AccountID != "" {
+		// A new way to sign in: every other device signs in again.
+		if err = endOtherSessions(w, r, h.sessions, caller); err != nil {
+			out.Result = svc.ResultFailed
+		}
 	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "google callback failed", "error", err)
@@ -259,6 +285,12 @@ func unlinkGoogle(g *svc.Google, sessions *session.Service) http.HandlerFunc {
 			return
 		case err != nil:
 			slog.ErrorContext(r.Context(), "google unlink failed", "error", err)
+			middleware.WriteError(w, r, http.StatusInternalServerError, "internal", "unlink failed")
+			return
+		}
+		// One way to sign in fewer: every other device signs in again.
+		if err := endOtherSessions(w, r, sessions, p); err != nil {
+			slog.ErrorContext(r.Context(), "google unlink: end other sessions failed", "error", err)
 			middleware.WriteError(w, r, http.StatusInternalServerError, "internal", "unlink failed")
 			return
 		}
