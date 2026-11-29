@@ -120,6 +120,7 @@ export function LoginForm() {
   const alert = banner();
   const loggedOut = params.get('logged_out') === '1';
   const resetDone = params.get('reset') === '1';
+  const expired = params.get('expired') === '1';
 
   return (
     <AuthShell>
@@ -129,6 +130,11 @@ export function LoginForm() {
         </Alert>
       )}
       {resetDone && !alert && <Alert tone="success">{t('resetDone')}</Alert>}
+      {expired && !loggedOut && !alert && (
+        <Alert tone="info" title={t('expiredTitle')}>
+          {t('expiredText')}
+        </Alert>
+      )}
       <h1 className={styles.title}>{t('title')}</h1>
       <p className={styles.subtitle}>{t('subtitle')}</p>
       {alert && (
