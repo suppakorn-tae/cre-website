@@ -44,7 +44,7 @@ Each fix is its own PR, with a comment on IO-287.
 | V3.4.6, V4.1.2, V13.4.4, V14.3.2 | Caddy: `frame-ancestors` on every response, HTTPS redirect for pages only, no TRACE, `no-store` on the api | [#322][pr322] |
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
-| V12.3.1, V12.3.3, V12.3.4 | TLS on every hop between containers, checked against an internal CA limited to the service names | [#338][pr338] |
+| V12.3.1, V12.3.3, V12.3.4 | TLS on every hop between containers, checked against an internal CA limited to the service names | [#344][pr344] |
 | V13.2.1, V13.2.2, V13.3.1 | Valkey ACL users per service, Gotenberg basic auth, a least-privilege RustFS user for the app; secrets as files, never in a container's configured environment | [#341][pr341] |
 | V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
 | V2.1.3, V6.1.3, V7.1.x, V11.1.x, V13.1.1, V14.1.x, V15.1.3, V16.1.1 | Sign-in and sessions, business limits, costly functions, data classification, keys, log inventory and communication written down in [`policies.md`](policies.md) | this change |
@@ -443,8 +443,6 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr341]: https://github.com/suppakorn-tae/cre-website/pull/341
-[pr-tls]: https://github.com/suppakorn-tae/cre-website/pulls
-[pr336]: https://github.com/suppakorn-tae/cre-website/pull/336
-[pr338]: https://github.com/suppakorn-tae/cre-website/pull/338
+[pr344]: https://github.com/suppakorn-tae/cre-website/pull/344
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
 [pr327]: https://github.com/suppakorn-tae/cre-website/pull/327
