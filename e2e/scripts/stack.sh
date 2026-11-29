@@ -11,7 +11,8 @@ compose() {
     --profile test "$@"
 }
 case "${1:-}" in
-  up) compose up -d --build --wait --wait-timeout 600 ;;
+  # keys first: its folders must exist before Docker creates the containers.
+  up) sh ../deploy/check-docker.sh && compose run --rm keys && compose up -d --build --wait --wait-timeout 600 ;;
   down) compose down -v --remove-orphans ;;
   *) echo "usage: stack.sh up|down" >&2; exit 2 ;;
 esac
