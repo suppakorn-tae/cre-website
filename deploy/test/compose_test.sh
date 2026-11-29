@@ -137,7 +137,7 @@ check_secrets() {
   eq "keys volume folders" \
     '[.services | to_entries[] | .key as $s | .value.volumes // [] | .[] | select(.source == "keys")
       | "\($s)=\(.volume.subpath // "ALL")\(if .read_only then "" else ":rw" end)"] | sort | join(",")' \
-    "$(if [ "$backup" = 1 ]; then printf 'api=api,backup=backup,'; else printf 'api=api,'; fi)gotenberg=gotenberg,keys=ALL:rw,s3-init=s3-init,valkey=valkey,worker=worker"
+    "$(if [ "$backup" = 1 ]; then printf 'api=api,backup=backup,'; else printf 'api=api,'; fi)caddy=caddy,db=db,gotenberg=gotenberg,keys=ALL:rw,migrate=migrate,rustfs=rustfs,s3-init=s3-init,valkey=valkey,web=web,worker=worker"
   eq "api valkey user" '.services.api.environment.VALKEY_USERNAME' api
   eq "worker valkey user" '.services.worker.environment.VALKEY_USERNAME' worker
   eq "valkey starts with its acl" '.services.valkey.entrypoint | join(" ")' "tini -- /bin/sh /opt/cre/valkey-start.sh"
@@ -149,13 +149,31 @@ check_secrets() {
     grep -o '"[A-Z0-9_]*"' | tr -d '"' | sort | tr '\n' ' ')
   for svc in api worker migrate; do
     missing=
-    for v in $(jq -r ".services[\"$svc\"].environment // {} | keys[] | select(endswith(\"_FILE\"))" "$work/$stack.json"); do
+    for v in $(jq -r ".services[\"$svc\"].environment // {} | keys[] | select(endswith(\"_FILE\")) | select(startswith(\"TLS_\") | not)" "$work/$stack.json"); do
       case " $names" in *" ${v%_FILE} "*) ;; *) missing="$missing ${v%_FILE}" ;; esac
     done
     if [ -z "$missing" ]; then ok "$stack: $svc reads every secret file it gets"; else
       fail "$stack: $svc gets NAME_FILE for names not in secretenv.Names:$missing"
     fi
   done
+  # Internal TLS (ASVS V12.3.1, V12.3.3, V12.3.4): every server on private-net
+  # speaks TLS only, and every client checks the internal CA.
+  eq "db turns on tls" '.services.db.command | map(select(. == "ssl=on" or . == "hba_file=/etc/postgresql/pg_hba.conf")) | length' 2
+  eq "postgres clients verify the server" \
+    '[.services.api.environment.PGSSLMODE, .services.worker.environment.PGSSLMODE, .services.migrate.environment.PGSSLMODE] | join(",")' \
+    verify-full,verify-full,verify-full
+  eq "valkey has no plain port" '.services.valkey.command | join(" ") | test("--port 0 --tls-port 6379")' true
+  eq "the app uses valkey over tls" '[.services.api.environment.VALKEY_TLS, .services.worker.environment.VALKEY_TLS] | join(",")' true,true
+  eq "rustfs serves tls" '.services.rustfs.environment.RUSTFS_TLS_PATH' /run/cre/tls
+  eq "api serves tls" '.services.api.environment.TLS_CERT_FILE' /run/cre/tls/tls.crt
+  eq "web serves tls" '.services.web.environment.WEB_TLS_CERT_FILE' /run/cre/tls/tls.crt
+  eq "go clients trust the internal ca" \
+    '[.services.api.environment.SSL_CERT_DIR, .services.worker.environment.SSL_CERT_DIR] | join(",")' /run/cre/ca,/run/cre/ca
+  eq "web trusts the internal ca" '.services.web.environment.NODE_EXTRA_CA_CERTS' /run/cre/ca/ca.crt
+  eq "worker http on loopback only" '.services.worker.environment.HTTP_ADDR' 127.0.0.1:4001
+  eq "no plain http to an internal service" \
+    '[.services | to_entries[] | .key as $s | (.value.environment // {}) | to_entries[]
+      | select((.value | tostring) | test("^http://(api|web|rustfs|gotenberg|db|valkey)[:/]")) | "\($s).\(.key)"] | join(",")' ""
   eq "the app waits for s3-init" \
     '[.services.api.depends_on["s3-init"].condition, .services.worker.depends_on["s3-init"].condition] | join(",")' \
     service_completed_successfully,service_completed_successfully

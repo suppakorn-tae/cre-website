@@ -55,6 +55,13 @@ for f in "$prod" "$dev"; do
   # probe routed to the internet.
   lacks "$f" "$n no file server" '^[[:space:]]*(file_server|browse)'
   lacks "$f" "$n no metrics route" '/metrics|/readyz'
+  # ASVS V12.3.3: the upstreams are TLS, checked against the internal CA, and
+  # no plain upstream is left.
+  has "$f" "$n api upstream over tls" 'reverse_proxy https://api:4000 {'
+  has "$f" "$n web upstream over tls" 'reverse_proxy https://web:3000 {'
+  has "$f" "$n upstreams trust the internal ca" 'tls_trust_pool file /run/cre/ca/ca.crt'
+  lacks "$f" "$n no plain upstream" 'reverse_proxy +(http://)?[a-z]+:[0-9]+'
+  lacks "$f" "$n no skipped upstream check" 'tls_insecure_skip_verify'
 done
 
 # ASVS V4.1.2: on plain HTTP only pages redirect to HTTPS; the api refuses.
