@@ -52,7 +52,7 @@ Images: `ghcr.io/<owner>/<repo>/cre-api`, `cre-worker`, `cre-migrate`, `cre-web`
 
 Tick each item. Do them in this order.
 
-- [ ] **1. Server.** A Linux host with Docker and Compose v2, a deploy user in the `docker` group, and a clone of this repository. Open ports 80 and 443 to the internet; nothing else is published. Keep the clock in sync (see [Clock](#clock)).
+- [ ] **1. Server.** A Linux host with Docker Engine 26 or newer and Compose 2.26 or newer (the stack mounts volume subpaths), a deploy user in the `docker` group, and a clone of this repository. Open ports 80 and 443 to the internet; nothing else is published. Keep the clock in sync (see [Clock](#clock)).
 - [ ] **2. GHCR login.** If the packages are private, log in once with a read-only token: `docker login ghcr.io`.
 - [ ] **3. DNS and TLS.** See [DNS and TLS](#dns-and-tls).
 - [ ] **4. Brevo.** See [Brevo](#brevo-otp-e-mail).
@@ -130,6 +130,80 @@ Check: `timedatectl` shows `System clock synchronized: yes` and
   example shows the shape.
 
 Check: `deploy/init-env.sh --check` prints `.env.prod ok`.
+
+#### Where secrets live
+
+There is no separate vault server. Secrets are kept in two places, both
+readable only by root on the server, and neither one is in git or in an
+image:
+
+| Store | What is in it | Who makes it | Copy elsewhere |
+| --- | --- | --- | --- |
+| `.env.prod` (mode 600) | `SESSION_SECRET`, the database passwords and URLs, `SMTP_PASSWORD`, `GOOGLE_CLIENT_SECRET`, the RustFS root key (`S3_ACCESS_KEY`, `S3_SECRET_KEY`), the off-site backup keys and `BACKUP_CIPHER_PASS` | `init-env.sh`, or the provider (Brevo, Google, the backup bucket) | Team secret store |
+| The `keys` volume (`<project>_keys`) | The internal service credentials: the Valkey `api` and `worker` passwords, the Gotenberg password, and the RustFS `cre-app` and `cre-mirror` keys | The one-shot `keys` service, on the first `up` | None. Nobody needs them; if the volume is lost, the next `up` makes new ones |
+
+How they reach the containers:
+
+- **Never as environment variables.** Compose mounts each secret from
+  `.env.prod` as a file in `/run/secrets/` (owned by the service's user,
+  mode 0400). The api, worker and migrate read `NAME_FILE`; Postgres reads
+  `POSTGRES_PASSWORD_FILE` and RustFS reads `RUSTFS_ACCESS_KEY_FILE`.
+  `docker inspect` and `docker compose config` show no secret values in a
+  container's settings.
+- **Only what each service needs.** `compose_test.sh` checks this list:
+
+  | Service | From `.env.prod` | From the `keys` volume (`/run/cre`) |
+  | --- | --- | --- |
+  | api | database URL (`cre_app`), session secret, SMTP password, Google secret | its Valkey password, the `cre-app` key |
+  | worker | database URL (`cre_app`) | its Valkey password, the `cre-app` key, the Gotenberg password |
+  | migrate | owner database URL, `APP_DB_PASSWORD` | |
+  | db | `POSTGRES_PASSWORD` | |
+  | rustfs, s3-init | RustFS root key | s3-init: the `cre-app` and `cre-mirror` keys |
+  | valkey | | the `api` and `worker` passwords (it stores only their SHA-256 in its ACL) |
+  | gotenberg | | its password |
+  | backup | off-site keys, `BACKUP_CIPHER_PASS` | the `cre-mirror` key (read-only) |
+  | web, caddy | | |
+
+- **One account per service.** Valkey has no anonymous user: the api and the
+  worker sign in as `api` and `worker`, and `worker` can touch only the job
+  queue (`asynq:*`). Gotenberg's render routes need its password. The api and
+  worker use the RustFS user `cre-app`, which can only read, write and delete
+  objects under `reports/` and `exports/` of the app bucket; the root key
+  stays with rustfs and `s3-init`. The mirror job reads `reports/` with
+  `cre-mirror`.
+
+Check, after a deploy:
+
+```sh
+deploy/backup/deploy.sh exec valkey valkey-cli ping          # NOAUTH: no anonymous access
+deploy/backup/deploy.sh logs s3-init | tail -1               # users cre-app and cre-mirror set
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  "$(deploy/backup/deploy.sh ps -q api)" | grep -E '^(SESSION_SECRET|DATABASE_URL|SMTP_PASSWORD)='
+```
+
+The last command prints nothing.
+
+To change a secret in `.env.prod`, edit it and run `deploy/backup/deploy.sh up -d`.
+Compose does not see a secret file's content change, so `deploy.sh` puts a
+short hash of each service's own secrets in its `cre.secrets-rev` label; a
+changed secret changes the label and `up -d` recreates that service only.
+Plain `docker compose up -d` skips this: use `--force-recreate` there.
+
+#### Rotate the internal credentials
+
+Do this once a year, or at once if the `keys` volume may have been read:
+
+```sh
+deploy/backup/deploy.sh run --rm keys rotate
+deploy/backup/deploy.sh up -d
+deploy/backup/deploy.sh restart valkey gotenberg api worker
+```
+
+`up` runs `s3-init`, which gives the RustFS users their new keys; the restart
+loads the new passwords. With backup on, restart `backup` too. Report jobs
+and S3 calls fail for the few seconds between `up` and the restart. The
+secrets in `.env.prod` are rotated with the table in
+[incident.md](incident.md#4-rotate-secrets).
 
 ### Database roles
 
@@ -304,7 +378,7 @@ Run on the server, from the repository root. Each step has a check; do not go on
    deploy/backup/deploy.sh up -d
    ```
 
-   Check: `deploy/backup/deploy.sh ps -a` lists every service healthy, `migrate` exited with 0, and no `mailpit`. If `migrate` failed, read its log with `deploy/backup/deploy.sh logs migrate` and do not go on.
+   Check: `deploy/backup/deploy.sh ps -a` lists every service healthy, the one-shot jobs `keys`, `s3-init` and `migrate` exited with 0, and no `mailpit`. If `s3-init` failed, read `deploy/backup/deploy.sh logs s3-init`. If `migrate` failed, read its log with `deploy/backup/deploy.sh logs migrate` and do not go on.
 
 6. **Check health.**
 
