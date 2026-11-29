@@ -139,15 +139,20 @@ func (s *ResetService) RequestCode(ctx context.Context, email string) (ResetChal
 	if _, err := rand.Read(nonce); err != nil {
 		return ch, err
 	}
-	b, _ := json.Marshal(resetCode{Salt: salt, Hash: HashOTP(salt, email, code), Nonce: hex.EncodeToString(nonce)})
-	if err := s.cache.Set(ctx, resetCodeKey(email), b, ResetOTPTTL); err != nil {
-		return ch, fmt.Errorf("auth: store code: %w", err)
-	}
-	// Async keeps the answer time equal for every e-mail. A failed send is
-	// logged with the request id and counted, so an outage is visible.
+	// Async keeps the answer time equal for every e-mail: the Argon2id hash
+	// (tens of milliseconds) runs only for a real account, so it must not run
+	// on the request path (BR-22). The code is stored before the e-mail goes
+	// out, so it is always there when the user types it. A failed store or
+	// send is logged with the request id and counted, so an outage is visible.
 	s.Async(func() {
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
+		b, _ := json.Marshal(resetCode{Salt: salt, Hash: HashOTP(salt, email, code), Nonce: hex.EncodeToString(nonce)})
+		if err := s.cache.Set(c, resetCodeKey(email), b, ResetOTPTTL); err != nil {
+			MailFailures.WithLabelValues("reset_code").Inc()
+			s.log.ErrorContext(c, "password reset code not stored", "error", err)
+			return
+		}
 		if err := mailer.SendOTP(c, s.mail, email, code, int(ResetOTPTTL.Minutes())); err != nil {
 			MailFailures.WithLabelValues("reset_code").Inc()
 			s.log.ErrorContext(c, "password reset e-mail failed", "error", err)
