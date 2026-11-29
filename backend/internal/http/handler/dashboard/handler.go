@@ -12,6 +12,7 @@ import (
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/api"
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/middleware"
 	svc "github.com/suppakorn-tae/cre-website/backend/internal/service/dashboard"
+	"github.com/suppakorn-tae/cre-website/backend/internal/service/session"
 )
 
 // Reader is what the handlers need from the Dashboard Service.
@@ -119,7 +120,7 @@ type wireItem struct {
 type wireList struct {
 	Items       []wireItem   `json:"items"`
 	Page        api.PageMeta `json:"page"`
-	MaxProjects int          `json:"max_projects"`
+	MaxProjects *int         `json:"max_projects"` // null for an admin, who has no limit
 }
 
 func (h handler) projects(w http.ResponseWriter, r *http.Request) {
@@ -140,9 +141,11 @@ func (h handler) projects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := wireList{
-		Items:       make([]wireItem, len(res.Items)),
-		Page:        api.PageMeta{Page: page, PageSize: pageSize, Total: res.Total},
-		MaxProjects: h.maxProjects,
+		Items: make([]wireItem, len(res.Items)),
+		Page:  api.PageMeta{Page: page, PageSize: pageSize, Total: res.Total},
+	}
+	if p, ok := middleware.PrincipalFrom(r.Context()); !ok || p.Role != session.RoleAdmin {
+		out.MaxProjects = &h.maxProjects
 	}
 	for i, p := range res.Items {
 		it := wireItem{

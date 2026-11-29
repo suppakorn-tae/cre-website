@@ -124,20 +124,27 @@ func (s *Service) Create(ctx context.Context, projectID, owner uuid.UUID) (Versi
 // deleted or not owned. Service.Create and the project service's create both
 // go through it, so the first version is exactly what Create would store.
 // With maxVersions above 0 it counts the project's live versions under the
-// row lock and returns ErrLimitReached when there are already that many; 0
-// skips the check (a new project has none).
+// row lock and returns ErrLimitReached when there are already that many, unless
+// the owner is an admin, who has no limit; 0 skips the check (a new project has none).
 func CreateInTx(ctx context.Context, tx dal.DBTX, projectID, owner, id uuid.UUID, rounding Rounding, maxVersions int) error {
 	q := sqlc.New(tx)
 	if _, err := q.LockOwnedProject(ctx, sqlc.LockOwnedProjectParams{ID: projectID, OwnerID: owner}); err != nil {
 		return err
 	}
 	if maxVersions > 0 {
-		n, err := q.CountLiveVersions(ctx, projectID)
+		role, err := q.GetAccountRole(ctx, owner)
 		if err != nil {
 			return err
 		}
-		if int(n) >= maxVersions {
-			return ErrLimitReached
+		// An admin has no limit, so nothing is counted.
+		if role != sqlc.UserRoleAdmin {
+			n, err := q.CountLiveVersions(ctx, projectID)
+			if err != nil {
+				return err
+			}
+			if int(n) >= maxVersions {
+				return ErrLimitReached
+			}
 		}
 	}
 	if _, err := q.InsertVersion(ctx, sqlc.InsertVersionParams{

@@ -1941,8 +1941,11 @@ export interface components {
         DashboardProjectList: {
             items: components["schemas"]["DashboardProjectItem"][];
             page: components["schemas"]["PageMeta"];
-            /** @description How many projects one account may own (MAX_PROJECTS_PER_USER). */
-            max_projects: number;
+            /**
+             * @description How many projects one account may own (MAX_PROJECTS_PER_USER).
+             *     null for an admin account, which has no limit.
+             */
+            max_projects: number | null;
         };
         /**
          * @description An indicator ranked by how many projects have it at H or VH in their
@@ -2160,8 +2163,11 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
         };
         ProjectList: components["schemas"]["PageMeta"] & {
-            /** @description How many projects one account may own (MAX_PROJECTS_PER_USER). */
-            max_projects: number;
+            /**
+             * @description How many projects one account may own (MAX_PROJECTS_PER_USER).
+             *     null for an admin account, which has no limit.
+             */
+            max_projects: number | null;
             items: components["schemas"]["Project"][];
         };
         /** @description One row of a project's version list. */
@@ -2214,8 +2220,11 @@ export interface components {
         };
         /** @description All non-deleted versions of a project, newest first. Not paginated. */
         VersionList: {
-            /** @description How many versions one project may have (MAX_VERSIONS_PER_PROJECT). */
-            max_versions: number;
+            /**
+             * @description How many versions one project may have (MAX_VERSIONS_PER_PROJECT).
+             *     null for an admin account, which has no limit.
+             */
+            max_versions: number | null;
             items: components["schemas"]["VersionSummary"][];
         };
         /** Format: uuid */
@@ -4071,7 +4080,8 @@ export interface operations {
             /**
              * @description The account already has the most projects it may own, from
              *     MAX_PROJECTS_PER_USER (code `project_limit_reached`). Soft-deleted
-             *     projects do not count.
+             *     projects do not count. Never sent for an admin account, which has
+             *     no limit.
              */
             409: {
                 headers: {
@@ -4331,7 +4341,8 @@ export interface operations {
             /**
              * @description The project already has the most versions it may have, from
              *     MAX_VERSIONS_PER_PROJECT (code `version_limit_reached`).
-             *     Soft-deleted versions do not count.
+             *     Soft-deleted versions do not count. Never sent for an admin
+             *     account, which has no limit.
              */
             409: {
                 headers: {

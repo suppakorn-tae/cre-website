@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { MAX_PROJECTS_FLAG, mockLimit } from './limits';
+import { MAX_PROJECTS_FLAG, NO_LIMIT, mockLimit } from './limits';
 
 afterEach(() => localStorage.clear());
 
@@ -15,6 +15,11 @@ describe('mockLimit', () => {
     expect(mockLimit(MAX_PROJECTS_FLAG, 50)).toBe(3);
     localStorage.setItem(MAX_PROJECTS_FLAG, '7');
     expect(mockLimit(MAX_PROJECTS_FLAG, 50)).toBe(7);
+  });
+
+  it('is null when the flag says none, the api answer for an admin', () => {
+    localStorage.setItem(MAX_PROJECTS_FLAG, NO_LIMIT);
+    expect(mockLimit(MAX_PROJECTS_FLAG, 50)).toBeNull();
   });
 
   it.each(['0', '-1', '2.5', 'abc', ''])('ignores %j', (value) => {

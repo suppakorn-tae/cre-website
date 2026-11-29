@@ -69,14 +69,14 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
       return list.items;
     },
   });
-  const maxVersions = useQuery<number | undefined>({
+  const maxVersions = useQuery<number | null | undefined>({
     queryKey: versionLimitKey(projectId),
     queryFn: skipToken,
   }).data;
-  const limit: LimitState | undefined =
-    versions.data && maxVersions !== undefined
-      ? limitState(versions.data.length, maxVersions)
-      : undefined;
+  // No limit state while it is unknown (undefined) or for an admin (null): nothing shows.
+  const limit: LimitState | undefined = versions.data
+    ? limitState(versions.data.length, maxVersions)
+    : undefined;
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<VersionSummary | null>(null);
   const [deletingProject, setDeletingProject] = useState(false);

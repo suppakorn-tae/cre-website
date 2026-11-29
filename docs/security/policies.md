@@ -136,8 +136,8 @@ Covers ASVS V2.1.2, V2.1.3 and V2.3.2 (Level 2).
 
 | Limit | Scope | Default | Where set | Test |
 | --- | --- | --- | --- | --- |
-| Live projects | per account | 3 | `MAX_PROJECTS_PER_USER` (BR-27) | `TestParallelCreatesNeverPassTheLimit` |
-| Live versions | per project | 10 | `MAX_VERSIONS_PER_PROJECT` (BR-27) | `TestParallelVersionCreatesNeverPassTheLimit` |
+| Live projects | per account, none for an admin | 3 | `MAX_PROJECTS_PER_USER` (BR-27) | `TestParallelCreatesNeverPassTheLimit` |
+| Live versions | per project, none for an admin | 36 | `MAX_VERSIONS_PER_PROJECT` (BR-27) | `TestParallelVersionCreatesNeverPassTheLimit` |
 | Report requests | per account | 10 per 10 minutes | `RL_REPORT_REQUEST` | `TestRateLimitOnReportRequests` |
 | Sign-in, sign-up and reset requests | per IP and per e-mail | see [Rate limits](#rate-limits) | `RL_*` | `TestRateLimitsOnPublicAuthRoutes` |
 | Request body | per request | 16 KiB (auth, account) to 1 MiB (projects) | code | handler tests |

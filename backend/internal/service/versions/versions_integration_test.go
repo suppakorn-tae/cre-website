@@ -358,6 +358,23 @@ func TestCreateRejectsVersionOverTheLimit(t *testing.T) {
 	}
 }
 
+func TestAdminHasNoVersionLimit(t *testing.T) {
+	ctx := context.Background()
+	db, svc, _, _ := setup(t)
+	svc.WithLimit(3)
+	admin := testutil.NewAccount(t, db, func(a *testutil.Account) { a.Role = "admin" })
+	proj := testutil.NewProject(t, db, admin.ID)
+	pid, owner := uuid.MustParse(proj.ID), uuid.MustParse(admin.ID)
+	for i := 0; i < 6; i++ {
+		if _, err := svc.Create(ctx, pid, owner); err != nil {
+			t.Fatalf("admin create %d: %v", i+1, err)
+		}
+	}
+	if got := count(t, db, `SELECT count(*) FROM assessment_version WHERE project_id = $1 AND deleted_at IS NULL`, pid); got < 6 {
+		t.Fatalf("live versions = %d, want at least 6", got)
+	}
+}
+
 func TestParallelVersionCreatesNeverPassTheLimit(t *testing.T) {
 	ctx := context.Background()
 	db, svc, pid, owner := setup(t)

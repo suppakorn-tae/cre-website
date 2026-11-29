@@ -3,8 +3,9 @@
 
 -- name: LockProjectOwner :one
 -- Serialises project creates of one account: the second create waits here
--- until the first commits, then counts again.
-SELECT id FROM account WHERE id = @owner_id FOR NO KEY UPDATE;
+-- until the first commits, then counts again. The role comes with the lock: an
+-- admin has no project limit.
+SELECT id, role FROM account WHERE id = @owner_id FOR NO KEY UPDATE;
 
 -- name: CountLiveProjects :one
 -- Soft-deleted projects do not count towards the limit (BR-27).

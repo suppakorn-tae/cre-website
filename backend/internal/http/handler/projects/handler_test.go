@@ -22,7 +22,11 @@ import (
 	"github.com/suppakorn-tae/cre-website/backend/internal/testutil/contract"
 )
 
-const ownerHeader = "X-Test-Owner"
+const (
+	ownerHeader = "X-Test-Owner"
+	// adminHeader makes the caller an admin in the test handler.
+	adminHeader = "X-Test-Admin"
+)
 
 type env struct {
 	h    http.Handler
@@ -47,6 +51,7 @@ func newEnv(t *testing.T) env {
 			id, err := uuid.Parse(r.Header.Get(ownerHeader))
 			return id, err == nil
 		},
+		admin: func(r *http.Request) bool { return r.Header.Get(adminHeader) != "" },
 	}
 	r := chi.NewRouter()
 	r.Route("/api/v1/projects", func(r chi.Router) {
@@ -322,6 +327,24 @@ func TestCreateFourthProjectIs409(t *testing.T) {
 	}
 	if w := e.do(t, e.b, "POST", "/projects", createJSON); w.Code != 201 {
 		t.Fatalf("other account: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestListCarriesTheProjectLimitExceptForAnAdmin(t *testing.T) {
+	e := newEnv(t)
+	if m := decodeProject(t, e.do(t, e.a, "GET", "/projects", "")); m["max_projects"] != float64(3) {
+		t.Fatalf("user max_projects = %v, want 3", m["max_projects"])
+	}
+	req := httptest.NewRequest("GET", "/api/v1/projects", nil)
+	req.Header.Set(ownerHeader, e.a)
+	req.Header.Set(adminHeader, "1")
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, req)
+	if err := contract.Validate(e.spec, req, w.Result()); err != nil {
+		t.Fatalf("admin list violates the contract: %v\n%s", err, w.Body)
+	}
+	if m := decodeProject(t, w); m["max_projects"] != nil {
+		t.Fatalf("admin max_projects = %v, want null", m["max_projects"])
 	}
 }
 

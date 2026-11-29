@@ -43,7 +43,8 @@
         description: |
           The project already has the most versions it may have, from
           MAX_VERSIONS_PER_PROJECT (code `version_limit_reached`).
-          Soft-deleted versions do not count.
+          Soft-deleted versions do not count. Never sent for an admin
+          account, which has no limit.
         content:
           application/json:
             schema:

@@ -27,6 +27,19 @@ func (q *Queries) CountLiveVersions(ctx context.Context, projectID uuid.UUID) (i
 	return column_1, err
 }
 
+const getAccountRole = `-- name: GetAccountRole :one
+SELECT role FROM account WHERE id = $1
+`
+
+// The role of the account that owns a project, read to tell an admin (no
+// version limit) from a user.
+func (q *Queries) GetAccountRole(ctx context.Context, accountID uuid.UUID) (UserRole, error) {
+	row := q.db.QueryRow(ctx, getAccountRole, accountID)
+	var role UserRole
+	err := row.Scan(&role)
+	return role, err
+}
+
 const insertVersion = `-- name: InsertVersion :one
 INSERT INTO assessment_version (id, project_id, version_no, snap_value_baht,
     snap_start_date, snap_end_date, snap_score_decimals, snap_rm_decimals)

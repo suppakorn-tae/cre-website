@@ -184,14 +184,26 @@ func TestProjectsPanelCarriesMaxProjects(t *testing.T) {
 	for _, q := range []string{"", "?page=2&page_size=5&q=pier"} {
 		resp := get(t, &fakeReader{}, owner.String(), "/api/v1/dashboard/panels/projects"+q)
 		var body struct {
-			MaxProjects int `json:"max_projects"`
+			MaxProjects *int `json:"max_projects"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body.MaxProjects != testMaxProjects {
-			t.Fatalf("%q: max_projects = %d, want %d", q, body.MaxProjects, testMaxProjects)
+		if body.MaxProjects == nil || *body.MaxProjects != testMaxProjects {
+			t.Fatalf("%q: max_projects = %v, want %d", q, body.MaxProjects, testMaxProjects)
 		}
+	}
+}
+
+// An admin has no project limit: max_projects is null (the contract check runs inside get).
+func TestProjectsPanelHasNoLimitForAnAdmin(t *testing.T) {
+	resp := get(t, &fakeReader{}, adminID, "/api/v1/dashboard/panels/projects")
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := body["max_projects"]; !ok || v != nil {
+		t.Fatalf("max_projects = %v (present %v), want null", v, ok)
 	}
 }
 

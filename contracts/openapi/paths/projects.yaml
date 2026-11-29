@@ -53,7 +53,8 @@
         description: |
           The account already has the most projects it may own, from
           MAX_PROJECTS_PER_USER (code `project_limit_reached`). Soft-deleted
-          projects do not count.
+          projects do not count. Never sent for an admin account, which has
+          no limit.
         content:
           application/json:
             schema:
