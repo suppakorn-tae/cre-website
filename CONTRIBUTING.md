@@ -64,9 +64,9 @@ Require exactly these five status checks on `main` (the branch protection of `ma
 | `pr-title` | `pr-lint.yml` | Title matches the PR title regex above |
 | `commitlint` | `pr-lint.yml` | commitlint on every commit in the PR |
 | `e2e-mock` | `ci-e2e.yml` | Playwright in mock mode with the axe gate. Runs when `web/**`, `e2e/**`, `contracts/**` or the workflow changed; skipped otherwise, which counts as passed |
-| `e2e` | `ci-e2e.yml` | Playwright against the full compose stack. Runs when `e2e/**`, `compose.test.yaml` or the workflow changed; skipped otherwise, which counts as passed |
+| `e2e` | `ci-e2e.yml` | Playwright against the full compose stack. Runs when `e2e/**`, `deploy/compose/**` or the workflow changed; skipped otherwise, which counts as passed |
 
-The `zap` and `govulncheck` jobs in `ci-e2e.yml` are not required checks. `zap` runs nightly and on pull requests that change the Caddyfiles, `web/src/proxy.ts`, the api middleware or `e2e/zap/**`, and fails on a medium or high alert: read its result before merging such a PR. `govulncheck` there is the nightly scan; pull requests get it from the required `backend` job.
+The `zap` and `govulncheck` jobs in `ci-e2e.yml` are not required checks. `zap` runs nightly and on pull requests that change `deploy/compose/**` (the compose files and Caddyfiles), `web/src/proxy.ts`, the api middleware or `e2e/zap/**`, and fails on a medium or high alert: read its result before merging such a PR. `govulncheck` there is the nightly scan; pull requests get it from the required `backend` job.
 
 Path filtering is done per job inside `ci.yml` and `ci-e2e.yml` (job `changes`, using `dorny/paths-filter`), never with workflow-level `paths:`, so these five names always report. Do not mark the area jobs as required: when skipped they would stay Pending.
 

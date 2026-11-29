@@ -74,6 +74,10 @@ for a release.
 After each change, run `bash deploy/init-env.sh --check .env.prod`, then
 `deploy/backup/deploy.sh up -d`, then the health check in
 [Every deploy](deploy.md#every-deploy) step 6. Update the team secret store.
+Always go through `deploy.sh`: secrets reach the containers as files, and
+plain `docker compose up -d` does not notice that a file's content changed.
+`deploy.sh` labels each service with a hash of its own secrets, so `up -d`
+recreates exactly the services whose secrets changed.
 
 | Secret | Where to make a new one | Notes |
 | --- | --- | --- |
@@ -83,7 +87,8 @@ After each change, run `bash deploy/init-env.sh --check .env.prod`, then
 | `SMTP_PASSWORD` | Brevo, SMTP & API, SMTP tab: create a new key, delete the old one | |
 | `GOOGLE_CLIENT_SECRET` | Google Cloud Console, Credentials, the OAuth client: add a secret, deploy, then delete the old one | |
 | `BACKUP_S3_KEY` / `BACKUP_S3_SECRET` | The off-site bucket provider | Also check the bucket's access log for reads you did not make. |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` (RustFS) | `deploy/init-env.sh` makes them; replace by hand with random values | RustFS is on the private network only. |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` (the RustFS root key) | `openssl rand -hex 10` and `openssl rand -hex 20` | Only rustfs and `s3-init` use it; the app has its own `cre-app` user. `up -d` recreates rustfs with the new key, and the stored objects stay readable (tried on 29 Nov 2026). |
+| Internal credentials (Valkey users, Gotenberg, RustFS `cre-app` and `cre-mirror`) | `deploy/backup/deploy.sh run --rm keys rotate` | Not in `.env.prod`. Then follow [Rotate the internal credentials](deploy.md#rotate-the-internal-credentials). |
 | `BACKUP_CIPHER_PASS` | Do not change it | Existing backups need it to restore. If it leaked together with bucket access, treat the backups as exposed data (step 5) and rotate the bucket keys. |
 
 ## 5. If personal data was exposed
