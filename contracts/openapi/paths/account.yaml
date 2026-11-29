@@ -193,6 +193,8 @@
               remember_idle_timeout_seconds: 604800
       '401':
         $ref: ../schemas/common.yaml#/responses/Unauthorized
+      '429':
+        $ref: ../schemas/common.yaml#/responses/TooManyRequests
 /account/sessions/others:
   delete:
     operationId: endOtherSessions
