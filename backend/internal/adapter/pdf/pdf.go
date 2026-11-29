@@ -60,6 +60,8 @@ type Client struct {
 	http    *http.Client
 	timeout time.Duration
 	delay   time.Duration
+	// user and password sign requests in with HTTP basic auth when set.
+	user, password string
 }
 
 // Option customises a Client.
@@ -73,6 +75,12 @@ func WithTimeout(d time.Duration) Option { return func(c *Client) { c.timeout = 
 
 // WithRetryDelay sets the pause before the retry on a 5xx response.
 func WithRetryDelay(d time.Duration) Option { return func(c *Client) { c.delay = d } }
+
+// WithBasicAuth signs every request in to a Gotenberg started with
+// --api-enable-basic-auth. An empty password leaves requests unsigned.
+func WithBasicAuth(user, password string) Option {
+	return func(c *Client) { c.user, c.password = user, password }
+}
 
 // New returns a Client for the Gotenberg instance at baseURL
 // (for example http://gotenberg:3000).
@@ -137,6 +145,7 @@ func (c *Client) post(ctx context.Context, body []byte, contentType string) ([]b
 		return nil, 0, fmt.Errorf("pdf: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", contentType)
+	c.auth(req)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -168,6 +177,7 @@ func (c *Client) Ready(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("pdf: build health request: %w", err)
 	}
+	c.auth(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("pdf: gotenberg not reachable: %w", err)
@@ -178,6 +188,12 @@ func (c *Client) Ready(ctx context.Context) error {
 		return fmt.Errorf("pdf: gotenberg not ready: status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func (c *Client) auth(req *http.Request) {
+	if c.password != "" {
+		req.SetBasicAuth(c.user, c.password)
+	}
 }
 
 func buildForm(html []byte, assets map[string][]byte, opts Options) ([]byte, string, error) {
