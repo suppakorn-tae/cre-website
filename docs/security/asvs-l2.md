@@ -43,7 +43,7 @@ Each fix is its own PR, with a comment on IO-287.
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
 | V13.2.1, V13.2.2, V13.3.1 | Valkey ACL users per service, Gotenberg basic auth, a least-privilege RustFS user for the app; secrets as files, never in a container's configured environment | [#341][pr341] |
-| V12.3.1, V12.3.3, V12.3.4 | TLS on every hop between containers, checked against an internal CA limited to the service names | [#PR2][pr-tls] |
+| V12.3.1, V12.3.3, V12.3.4 | TLS on every hop between containers, checked against an internal CA limited to the service names | [#347][pr347] |
 | V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
 | V7.3.1 | Idle timeout: 30 minutes, or 7 days with "keep me logged in" (`SESSION_IDLE_TIMEOUT`, `REMEMBER_IDLE_TIMEOUT`) | [#348][pr348], [#346][pr346] |
 | V7.5.2 | A devices page lists every signed-in device and signs out one or all others, with an audit row | [#348][pr348], [#346][pr346] |
@@ -449,7 +449,7 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr341]: https://github.com/suppakorn-tae/cre-website/pull/341
-[pr-tls]: https://github.com/suppakorn-tae/cre-website/pulls
+[pr347]: https://github.com/suppakorn-tae/cre-website/pull/347
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
 [pr327]: https://github.com/suppakorn-tae/cre-website/pull/327
 [pr346]: https://github.com/suppakorn-tae/cre-website/pull/346
