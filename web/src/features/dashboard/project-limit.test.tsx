@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import projects from '../../../messages/th/projects.json';
 
-let answer = { total: 2, max_projects: 3 };
+let answer: { total: number; max_projects: number | null } = { total: 2, max_projects: 3 };
 const requests: string[] = [];
 vi.mock('@/lib/api/client', () => ({
   browserApi: () => ({
@@ -79,6 +79,18 @@ describe('add project link and the project limit', () => {
       expect(document.activeElement).toBe(button);
     },
   );
+
+  it('admin (max_projects null): no chip, no hint, an enabled link however many projects', async () => {
+    answer = { total: 40, max_projects: null };
+    const control = mount();
+    await waitFor(() => expect(requests).toEqual(['/projects']));
+    const link = control();
+    expect(link.tagName).toBe('A');
+    expect(link.getAttribute('aria-disabled')).toBeNull();
+    expect(link.getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByText(/\/ \d+ โครงการ/)).toBeNull();
+    expect(screen.queryByText(/สร้างโครงการใหม่ไม่ได้/)).toBeNull();
+  });
 
   it('the count and the hint share one limit request', async () => {
     answer = { total: 3, max_projects: 3 };

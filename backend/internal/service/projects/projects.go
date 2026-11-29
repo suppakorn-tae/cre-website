@@ -161,7 +161,8 @@ func (s *Service) WithLimit(maxProjects int) *Service {
 	return s
 }
 
-// MaxProjects is the number of live projects one account may own.
+// MaxProjects is the number of live projects one account may own. An admin
+// account has no limit; Create skips the check for it.
 func (s *Service) MaxProjects() int { return s.maxProjects }
 
 const dateLayout = "2006-01-02"
@@ -209,15 +210,19 @@ func (s *Service) Create(ctx context.Context, owner uuid.UUID, in Fields) (Proje
 	err = dal.WithTx(ctx, s.tx, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		// Lock the owner row, then count: parallel creates run one by one.
-		if _, err := q.LockProjectOwner(ctx, owner); err != nil {
-			return err
-		}
-		n, err := q.CountLiveProjects(ctx, owner)
+		locked, err := q.LockProjectOwner(ctx, owner)
 		if err != nil {
 			return err
 		}
-		if int(n) >= s.maxProjects {
-			return ErrLimitReached
+		// An admin has no limit, so nothing is counted.
+		if locked.Role != sqlc.UserRoleAdmin {
+			n, err := q.CountLiveProjects(ctx, owner)
+			if err != nil {
+				return err
+			}
+			if int(n) >= s.maxProjects {
+				return ErrLimitReached
+			}
 		}
 		if _, err := q.CreateProject(ctx, sqlc.CreateProjectParams{
 			ID: id, OwnerID: owner, Name: in.Name, Nickname: in.Nickname,

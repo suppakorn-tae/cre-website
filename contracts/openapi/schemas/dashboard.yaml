@@ -147,9 +147,11 @@ DashboardProjectList:
     page:
       $ref: common.yaml#/schemas/PageMeta
     max_projects:
-      type: integer
+      type: [integer, 'null']
       minimum: 1
-      description: How many projects one account may own (MAX_PROJECTS_PER_USER).
+      description: |
+        How many projects one account may own (MAX_PROJECTS_PER_USER).
+        null for an admin account, which has no limit.
 DashboardTopIndicator:
   type: object
   description: |

@@ -138,7 +138,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('below the version limit the new version action opens the dialog', async ({ page }) => {
       await page.goto(`/projects/${PROJECT}?tab=versions`);
       const action = page.getByRole('button', { name: 'เวอร์ชันใหม่', exact: true });
-      await expect(page.getByText('3 / 10 เวอร์ชัน')).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText('3 / 36 เวอร์ชัน')).toBeVisible({ timeout: 20_000 });
       await expect(action).not.toHaveAttribute('aria-disabled', 'true');
       await action.click();
       await expect(page.getByRole('alertdialog')).toBeVisible();
@@ -146,10 +146,29 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('an admin has no limit: no count, no hint, the add and new version actions stay on', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('cre-mock-max-projects', 'none');
+    localStorage.setItem('cre-mock-max-versions', 'none');
+  });
+  await page.goto('/projects');
+  const add = addControl(page);
+  await expect(add).toBeVisible({ timeout: 20_000 });
+  await expect(add).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('main').getByText(/\/ \d+ โครงการ$/)).toHaveCount(0);
+  await page.goto(`/projects/${PROJECT}?tab=versions`);
+  const action = page.getByRole('button', { name: 'เวอร์ชันใหม่', exact: true });
+  await expect(action).toBeVisible({ timeout: 20_000 });
+  await expect(action).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByText(/\/ \d+ เวอร์ชัน/)).toHaveCount(0);
+});
+
 test('a create refused by the server still shows its message (stale page)', async ({ page }) => {
   // The page loads below the limit; the limit is reached before the create is sent.
   await page.goto(`/projects/${PROJECT}?tab=versions`);
-  await expect(page.getByText('3 / 10 เวอร์ชัน')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('3 / 36 เวอร์ชัน')).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => localStorage.setItem('cre-mock-max-versions', '3'));
   await page.getByRole('button', { name: 'เวอร์ชันใหม่', exact: true }).click();
   await page

@@ -31,7 +31,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function mount(count: number, max: number) {
+function mount(count: number, max: number | null) {
   const onCreate = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -61,6 +61,15 @@ describe('new version at the version limit', () => {
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
 
+  it('admin (max null): no chip, no hint, the create button stays on', () => {
+    const { button, onCreate } = mount(40, null);
+    expect(screen.queryByText(/\/ \d+ เวอร์ชัน/)).toBeNull();
+    expect(screen.queryByText(/สร้างเวอร์ชันใหม่ไม่ได้/)).toBeNull();
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(button);
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['at', 10],
     ['above', 12],
@@ -85,12 +94,23 @@ describe('version mocks and the limit', () => {
   afterEach(() => server.resetHandlers(...createVersionHandlers()));
   afterAll(() => server.close());
 
-  it('answers with max_versions, 10 unless the flag sets it', async () => {
-    expect((await fetchVersionList(mockProjectId)).max).toBe(10);
+  it('answers with max_versions, 36 unless the flag sets it', async () => {
+    expect((await fetchVersionList(mockProjectId)).max).toBe(36);
     localStorage.setItem(MAX_VERSIONS_FLAG, '3');
     const list = await fetchVersionList(mockProjectId);
     expect(list.max).toBe(3);
     expect(list.items).toHaveLength(3);
+  });
+
+  it('answers null and never refuses when the flag says none, as for an admin', async () => {
+    localStorage.setItem(MAX_VERSIONS_FLAG, 'none');
+    expect((await fetchVersionList(mockProjectId)).max).toBeNull();
+    for (let i = 0; i < 40; i++) {
+      const res = await fetch(`http://localhost/api/v1/projects/${mockProjectId}/versions`, {
+        method: 'POST',
+      });
+      expect(res.status).toBe(201);
+    }
   });
 
   it('refuses a new version at the limit with version_limit_reached', async () => {

@@ -16,6 +16,7 @@ import (
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/middleware"
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/log"
 	"github.com/suppakorn-tae/cre-website/backend/internal/service/projects"
+	"github.com/suppakorn-tae/cre-website/backend/internal/service/session"
 )
 
 const maxBody = 1 << 20
@@ -25,6 +26,9 @@ type handler struct {
 	// owner returns the account id of the caller. In production it reads the
 	// session principal; it never reads the request body or path.
 	owner func(*http.Request) (uuid.UUID, bool)
+	// admin tells whether the caller is an admin, who has no project limit.
+	// In production it reads the session principal; nil means never.
+	admin func(*http.Request) bool
 }
 
 func sessionOwner(r *http.Request) (uuid.UUID, bool) {
@@ -34,6 +38,12 @@ func sessionOwner(r *http.Request) (uuid.UUID, bool) {
 	}
 	id, err := uuid.Parse(p.AccountID)
 	return id, err == nil
+}
+
+// sessionAdmin tells whether the session principal is an admin.
+func sessionAdmin(r *http.Request) bool {
+	p, ok := middleware.PrincipalFrom(r.Context())
+	return ok && p.Role == session.RoleAdmin
 }
 
 // begin returns the owner, or answers 401.
@@ -79,7 +89,10 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	for i, p := range res.Items {
 		out.Items[i] = toAPI(p)
 	}
-	out.MaxProjects = h.svc.MaxProjects()
+	if h.admin == nil || !h.admin(r) {
+		m := h.svc.MaxProjects()
+		out.MaxProjects = &m
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -333,8 +346,8 @@ type wireList struct {
 	Page     int           `json:"page"`
 	PageSize int           `json:"page_size"`
 	Total    int           `json:"total"`
-	// MaxProjects is MAX_PROJECTS_PER_USER.
-	MaxProjects int `json:"max_projects"`
+	// MaxProjects is MAX_PROJECTS_PER_USER; null for an admin, who has no limit.
+	MaxProjects *int `json:"max_projects"`
 }
 
 func toAPI(p projects.Project) wireProject {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/api"
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/middleware"
+	"github.com/suppakorn-tae/cre-website/backend/internal/service/session"
 	svc "github.com/suppakorn-tae/cre-website/backend/internal/service/versions"
 )
 
@@ -67,7 +68,12 @@ func list(s Service) handler {
 		for i, v := range vs {
 			items[i] = toSummary(v)
 		}
-		_ = api.ListVersions200JSONResponse(api.VersionList{Items: items, MaxVersions: s.MaxVersions()}).VisitListVersionsResponse(w)
+		list := api.VersionList{Items: items}
+		if p, ok := middleware.PrincipalFrom(r.Context()); !ok || p.Role != session.RoleAdmin {
+			m := s.MaxVersions()
+			list.MaxVersions = &m // null for an admin, who has no limit
+		}
+		_ = api.ListVersions200JSONResponse(list).VisitListVersionsResponse(w)
 	}
 }
 

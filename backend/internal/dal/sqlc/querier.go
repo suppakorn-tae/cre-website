@@ -149,6 +149,9 @@ type Querier interface {
 	GetAccountPasswordHash(ctx context.Context, id uuid.UUID) (pgtype.Text, error)
 	// What GET /auth/me returns about the signed-in account.
 	GetAccountProfile(ctx context.Context, id uuid.UUID) (GetAccountProfileRow, error)
+	// The role of the account that owns a project, read to tell an admin (no
+	// version limit) from a user.
+	GetAccountRole(ctx context.Context, accountID uuid.UUID) (UserRole, error)
 	// The record the session middleware checks on every request. Role, status
 	// and session version come from here, never from the token.
 	GetAccountSession(ctx context.Context, id uuid.UUID) (GetAccountSessionRow, error)
@@ -268,8 +271,9 @@ type Querier interface {
 	// Every query takes the owner id and hides soft-deleted rows. A project of
 	// another user and a deleted project look the same: no row.
 	// Serialises project creates of one account: the second create waits here
-	// until the first commits, then counts again.
-	LockProjectOwner(ctx context.Context, ownerID uuid.UUID) (uuid.UUID, error)
+	// until the first commits, then counts again. The role comes with the lock: an
+	// admin has no project limit.
+	LockProjectOwner(ctx context.Context, ownerID uuid.UUID) (LockProjectOwnerRow, error)
 	// Serialises report requests for one version, so that two requests for the
 	// same submission cannot both insert a job.
 	LockReportRequest(ctx context.Context, versionID string) error

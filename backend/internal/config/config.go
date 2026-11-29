@@ -87,7 +87,7 @@ type API struct {
 // Defaults for the two limits above (BR-27).
 const (
 	DefaultMaxProjectsPerUser    = 3
-	DefaultMaxVersionsPerProject = 10
+	DefaultMaxVersionsPerProject = 36
 )
 
 // MinSessionSecret is the shortest accepted SESSION_SECRET in bytes.

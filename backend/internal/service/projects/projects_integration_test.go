@@ -436,6 +436,31 @@ func TestCreateRejectsFourthLiveProject(t *testing.T) {
 	}
 }
 
+func TestAdminHasNoProjectLimit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	admin := uuid.MustParse(testutil.NewAccount(t, e.db, func(a *testutil.Account) { a.Role = "admin" }).ID)
+	over := e.svc.MaxProjects() + 3
+	for i := 0; i < over; i++ {
+		if _, err := e.svc.Create(ctx, admin, fields("P")); err != nil {
+			t.Fatalf("admin create %d: %v", i+1, err)
+		}
+	}
+	pg, err := e.svc.List(ctx, admin, projects.ListParams{Page: 1, PageSize: 20})
+	if err != nil || pg.Total != over {
+		t.Fatalf("admin owns %d (%v), want %d", pg.Total, err, over)
+	}
+	// A normal user is still held to the limit.
+	for i := 0; i < e.svc.MaxProjects(); i++ {
+		if _, err := e.svc.Create(ctx, e.a, fields("P")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.svc.Create(ctx, e.a, fields("Over")); !errors.Is(err, projects.ErrLimitReached) {
+		t.Fatalf("user over the limit: %v, want ErrLimitReached", err)
+	}
+}
+
 func TestParallelCreatesNeverPassTheLimit(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
