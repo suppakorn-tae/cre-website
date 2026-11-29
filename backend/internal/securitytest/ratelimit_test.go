@@ -38,6 +38,7 @@ var accountLimitedRoutes = []accountLimited{
 	{"DELETE /account", "DELETE", "/account", `{"password":"wrong-password"}`, 5},
 	{"DELETE /account/google", "DELETE", "/account/google", `{"current_password":"wrong"}`, 10},
 	{"PUT /account/password", "PUT", "/account/password", `{"current_password":"wrong","new_password":"another-password-1"}`, 10},
+	{"GET /account/sessions", "GET", "/account/sessions", "", 120},
 	{"DELETE /account/sessions/{}", "DELETE", "/account/sessions/unknown-session-id-0001", "", 30},
 	{"DELETE /account/sessions/others", "DELETE", "/account/sessions/others", "", 30},
 }

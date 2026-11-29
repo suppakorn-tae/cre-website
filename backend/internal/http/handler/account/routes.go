@@ -17,7 +17,8 @@ import (
 // session (d.Auth) and only ever touches the session's own account.
 //
 // Rate limits, per account (env <prefix>_LIMIT and <prefix>_WINDOW override
-// the defaults): RL_ACCOUNT_PASSWORD, RL_ACCOUNT_DELETE, RL_ACCOUNT_SESSIONS.
+// the defaults): RL_ACCOUNT_PASSWORD, RL_ACCOUNT_DELETE, RL_ACCOUNT_SESSIONS (sign-out) and
+// RL_ACCOUNT_SESSIONS_LIST (the device list, which reads the whole registry).
 func Routes(r chi.Router, d app.Deps) {
 	db, ok := d.DB.(svc.DB)
 	if !ok || d.Auth == nil || d.Sessions == nil {
@@ -39,7 +40,9 @@ func Routes(r chi.Router, d app.Deps) {
 	if d.Sessions.Registered() {
 		sh := sessionsHandler{sessions: d.Sessions, audit: audit.New(audit.NewRepository()), db: db}
 		end := rl("RL_ACCOUNT_SESSIONS", 30, 15*time.Minute, keyAccount)
-		r.Get("/sessions", sh.list)
+		// The list has a limit of its own, so a page that refetches does not
+		// use up the sign-out budget.
+		r.With(rl("RL_ACCOUNT_SESSIONS_LIST", 120, 15*time.Minute, keyAccount)).Get("/sessions", sh.list)
 		r.With(end).Delete("/sessions/others", sh.endOthers)
 		r.With(end).Delete("/sessions/{session_id}", sh.endOne)
 	}
