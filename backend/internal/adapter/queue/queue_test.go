@@ -3,6 +3,7 @@ package queue_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/suppakorn-tae/cre-website/backend/internal/adapter/queue"
@@ -19,6 +20,18 @@ func TestEnqueueValidation(t *testing.T) {
 	}
 	if err := c.Enqueue(context.Background(), "", nil, queue.Reports); err == nil {
 		t.Fatal("want error for empty kind")
+	}
+}
+
+// A typo in VALKEY_ADDR must not put the password in the error (and so the log).
+func TestRedisOptBadURLDoesNotLeakThePassword(t *testing.T) {
+	const secret = "s3cr3tpassw0rd" //nolint:gosec // G101: test fixture
+	_, err := queue.RedisOpt("redis://worker:" + secret + "@valkey:6379 x")
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("password in error: %v", err)
 	}
 }
 

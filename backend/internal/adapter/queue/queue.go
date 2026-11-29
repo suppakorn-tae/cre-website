@@ -8,6 +8,8 @@ import (
 	"net/url"
 
 	"github.com/hibiken/asynq"
+
+	"github.com/suppakorn-tae/cre-website/backend/internal/platform/secretenv"
 )
 
 // Queue names. Each has its own concurrency budget on the server.
@@ -31,7 +33,8 @@ func knownQueue(q string) bool { return q == Reports || q == Exports || q == Mai
 func RedisOpt(rawURL string) (asynq.RedisClientOpt, error) {
 	o, err := asynq.ParseRedisURI(rawURL)
 	if err != nil {
-		return asynq.RedisClientOpt{}, fmt.Errorf("queue: parse url: %w", err)
+		// The parse error quotes the URL, which holds the password.
+		return asynq.RedisClientOpt{}, fmt.Errorf("queue: parse url: %w", secretenv.RedactURL(err))
 	}
 	ro, ok := o.(asynq.RedisClientOpt)
 	if !ok {
