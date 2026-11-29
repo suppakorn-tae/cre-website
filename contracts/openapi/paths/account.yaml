@@ -2,7 +2,8 @@
 # endpoint never returns another user's data. Error codes used here:
 # current_password_incorrect, password_too_short, password_too_common,
 # password_mismatch,
-# no_password, password_required, google_not_linked, reauth_required.
+# no_password, password_required, google_not_linked, reauth_required,
+# current_session.
 /account:
   get:
     operationId: getAccount
@@ -159,5 +160,90 @@
         $ref: ../schemas/common.yaml#/responses/Conflict
       '422':
         $ref: ../schemas/common.yaml#/responses/ValidationFailed
+/account/sessions:
+  get:
+    operationId: listSessions
+    summary: List own signed-in devices (ASVS V7.5.2)
+    description: |
+      Every live session of the signed-in account, most recently used
+      first; the one of this request has `current: true`. A session ends by
+      itself after SESSION_IDLE_TIMEOUT (REMEMBER_IDLE_TIMEOUT for "keep me
+      logged in") without use, at its absolute lifetime, on log out, or
+      when it is signed out from here. Only the caller's own sessions are
+      listed.
+    responses:
+      '200':
+        description: The signed-in devices.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/auth.yaml#/DeviceSessionList
+            example:
+              items:
+                - id: Jx3k9QeR2mYb7sWv1LpZ0a
+                  browser: chrome
+                  os: windows
+                  network: 203.0.113.0/24
+                  signed_in_at: '2026-11-29T01:00:00Z'
+                  last_active_at: '2026-11-29T03:14:00Z'
+                  expires_at: '2026-11-29T13:00:00Z'
+                  keep_logged_in: false
+                  current: true
+              idle_timeout_seconds: 1800
+              remember_idle_timeout_seconds: 604800
+      '401':
+        $ref: ../schemas/common.yaml#/responses/Unauthorized
+      '429':
+        $ref: ../schemas/common.yaml#/responses/TooManyRequests
+/account/sessions/others:
+  delete:
+    operationId: endOtherSessions
+    summary: Sign out every other device (ASVS V7.5.2)
+    description: |
+      Ends every session of the account except this one, at once. Writes
+      one audit log entry (`session_revoke_others`).
+    responses:
+      '200':
+        description: The other devices are signed out.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/auth.yaml#/EndOtherSessionsResult
+            example:
+              ended: 2
+      '401':
+        $ref: ../schemas/common.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../schemas/common.yaml#/responses/Forbidden
+      '429':
+        $ref: ../schemas/common.yaml#/responses/TooManyRequests
+/account/sessions/{session_id}:
+  parameters:
+    - name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{16,64}$'
+  delete:
+    operationId: endSession
+    summary: Sign out one other device (ASVS V7.5.2)
+    description: |
+      Ends that session at once; its next request gets 401. 404
+      `not_found` when the account has no live session with this id
+      (another account's session is never found). 409 `current_session`
+      for the session of this request: use `logout` instead. Writes one
+      audit log entry (`session_revoke`).
+    responses:
+      '204':
+        description: The device is signed out.
+      '401':
+        $ref: ../schemas/common.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../schemas/common.yaml#/responses/Forbidden
+      '404':
+        $ref: ../schemas/common.yaml#/responses/NotFound
+      '409':
+        $ref: ../schemas/common.yaml#/responses/Conflict
       '429':
         $ref: ../schemas/common.yaml#/responses/TooManyRequests

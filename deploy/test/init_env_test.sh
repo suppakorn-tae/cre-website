@@ -49,6 +49,8 @@ t "no CHANGEME left in generated keys" bash -c '! grep -E "^(SESSION_SECRET|POST
 t "input keys stay CHANGEME" bash -c 'grep -q "^SMTP_PASSWORD=CHANGEME" .env.prod'
 t "project limit defaults to 3" test "$(get MAX_PROJECTS_PER_USER $f)" = 3
 t "version limit defaults to 10" test "$(get MAX_VERSIONS_PER_PROJECT $f)" = 10
+t "idle timeout defaults to 30m" test "$(get SESSION_IDLE_TIMEOUT $f)" = 30m
+t "remembered idle timeout defaults to 7d" test "$(get REMEMBER_IDLE_TIMEOUT $f)" = 7d
 t "comments kept" bash -c 'grep -q "^# Production template" .env.prod'
 
 # 2. no secret in the output
@@ -109,6 +111,17 @@ rule url-mismatch "s/^DATABASE_URL=.*/DATABASE_URL=postgres:\\/\\/cre_app:other@
 rule migrate-mismatch "s/^MIGRATE_DATABASE_URL=.*/MIGRATE_DATABASE_URL=postgres:\\/\\/cre_owner:other@db:5432\\/cre/" "MIGRATE_DATABASE_URL does not"
 rule short-session "s/^SESSION_SECRET=.*/SESSION_SECRET=abc/" "SESSION_SECRET is shorter"
 rule short-cipher "s/^BACKUP_CIPHER_PASS=.*/BACKUP_CIPHER_PASS=abc/" "BACKUP_CIPHER_PASS is shorter"
+rule idle-typo "s/^SESSION_IDLE_TIMEOUT=.*/SESSION_IDLE_TIMEOUT=30min/" "SESSION_IDLE_TIMEOUT is not a duration"
+# An .env.prod from before the idle keys existed still passes: compose
+# supplies the defaults (30m, 7d) when a key is missing or empty.
+mk r_idle_missing.env "/^\(SESSION\|REMEMBER\)_IDLE_TIMEOUT=/d"
+t "idle keys are gone from the old file" bash -c '! grep -q IDLE_TIMEOUT r_idle_missing.env'
+bash "$script" --check r_idle_missing.env >r_idle_missing.txt 2>&1
+t "check passes without the idle keys" test $? -eq 0
+mk r_idle_empty.env "s/^\(SESSION\|REMEMBER\)_IDLE_TIMEOUT=.*/\1_IDLE_TIMEOUT=/"
+bash "$script" --check r_idle_empty.env >r_idle_empty.txt 2>&1
+t "check passes with empty idle keys" test $? -eq 0
+rule idle-typo-remember "s/^REMEMBER_IDLE_TIMEOUT=.*/REMEMBER_IDLE_TIMEOUT=7days/" "REMEMBER_IDLE_TIMEOUT is not a duration"
 chmod 644 r_equal.env
 bash "$script" --check r_equal.env >chk3.txt 2>&1
 t "check fails on loose mode" grep -q "want 600 or 400" chk3.txt

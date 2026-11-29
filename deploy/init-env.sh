@@ -145,6 +145,16 @@ do_check() {
   esac
   n=${#v[SESSION_SECRET]}
   if [ "$n" -gt 0 ] && [ "$n" -lt 32 ]; then fail "SESSION_SECRET is shorter than 32 characters"; fi
+  # Optional: compose supplies 30m and 7d when the key is missing or empty,
+  # so an .env.prod written before these keys existed still passes. A value
+  # that is set must look like a duration (the api checks the range: at least
+  # 5m, at most the lifetime); this catches a typo before the first start.
+  for k in SESSION_IDLE_TIMEOUT REMEMBER_IDLE_TIMEOUT; do
+    case ${v[$k]:-} in
+      '' | *CHANGEME*) ;;
+      *) [[ ${v[$k]} =~ ^([0-9]+[hms])+$|^[0-9]+d$ ]] || fail "$k is not a duration such as 30m, 12h or 7d" ;;
+    esac
+  done
   n=${#v[BACKUP_CIPHER_PASS]}
   if [ "$n" -gt 0 ] && [ "$n" -lt 16 ]; then fail "BACKUP_CIPHER_PASS is shorter than 16 characters"; fi
 

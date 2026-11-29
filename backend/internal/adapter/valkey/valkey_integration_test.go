@@ -101,6 +101,72 @@ func TestIncrSetsTTLOnce(t *testing.T) {
 	}
 }
 
+func TestRegistryOps(t *testing.T) {
+	c := startValkey(t)
+	ctx := context.Background()
+
+	// MGet: nil for a missing key, in key order.
+	if err := c.Set(ctx, "k1", []byte("one"), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	vals, err := c.MGet(ctx, "k1", "missing")
+	if err != nil || len(vals) != 2 || string(vals[0]) != "one" || vals[1] != nil {
+		t.Fatalf("mget: %q %v", vals, err)
+	}
+
+	// SetXX never recreates a deleted key.
+	if ok, err := c.SetXX(ctx, "k1", []byte("two"), time.Minute); err != nil || !ok {
+		t.Fatalf("setxx existing: %v %v", ok, err)
+	}
+	if err := c.Del(ctx, "k1"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.SetXX(ctx, "k1", []byte("three"), time.Minute); err != nil || ok {
+		t.Fatalf("setxx after delete: %v %v", ok, err)
+	}
+	if _, err := c.Get(ctx, "k1"); !errors.Is(err, valkey.ErrNotFound) {
+		t.Fatalf("setxx recreated the key: %v", err)
+	}
+
+	// HSet keeps the longest expiry: a short ttl after a long one does not
+	// cut it, a long one after a short one extends it.
+	if err := c.HSet(ctx, "h", "a", []byte("1"), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.HSet(ctx, "h", "b", []byte("2"), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.HSet(ctx, "h2", "a", []byte("1"), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.HSet(ctx, "h2", "b", []byte("2"), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.HSet(ctx, "h3", "a", []byte("1"), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	for _, k := range []string{"h", "h2"} {
+		m, err := c.HGetAll(ctx, k)
+		if err != nil || len(m) != 2 || string(m["a"]) != "1" || string(m["b"]) != "2" {
+			t.Fatalf("%s: %q %v", k, m, err)
+		}
+	}
+	if m, err := c.HGetAll(ctx, "h3"); err != nil || len(m) != 0 {
+		t.Fatalf("h3 did not expire: %q %v", m, err)
+	}
+
+	if err := c.HDel(ctx, "h", "a", "nope"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := c.HGetAll(ctx, "h"); len(m) != 1 || m["b"] == nil {
+		t.Fatalf("after hdel: %q", m)
+	}
+	if err := c.HSet(ctx, "h", "x", nil, 0); !errors.Is(err, valkey.ErrInvalidTTL) {
+		t.Fatalf("hset without ttl: %v", err)
+	}
+}
+
 func TestPubSub(t *testing.T) {
 	c := startValkey(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -86,6 +86,10 @@ func (d *Deps) WireAuth(db dal.DBTX, cache valkey.StateStore) error {
 		SessionTTL:  cfg.SessionTTL,
 		RememberTTL: cfg.RememberTTL,
 		Insecure:    cfg.Insecure(),
+		// LoadAPI always sets both; zero (tests that build config.API by
+		// hand) leaves the session registry off.
+		IdleTimeout:         cfg.SessionIdleTimeout,
+		RememberIdleTimeout: cfg.RememberIdleTimeout,
 	}, session.PGStore{DB: db}, cache)
 	if err != nil {
 		return fmt.Errorf("app: session service: %w", err)

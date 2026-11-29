@@ -93,6 +93,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/account/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List own signed-in devices (ASVS V7.5.2)
+         * @description Every live session of the signed-in account, most recently used
+         *     first; the one of this request has `current: true`. A session ends by
+         *     itself after SESSION_IDLE_TIMEOUT (REMEMBER_IDLE_TIMEOUT for "keep me
+         *     logged in") without use, at its absolute lifetime, on log out, or
+         *     when it is signed out from here. Only the caller's own sessions are
+         *     listed.
+         */
+        get: operations["listSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sessions/others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign out every other device (ASVS V7.5.2)
+         * @description Ends every session of the account except this one, at once. Writes
+         *     one audit log entry (`session_revoke_others`).
+         */
+        delete: operations["endOtherSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign out one other device (ASVS V7.5.2)
+         * @description Ends that session at once; its next request gets 401. 404
+         *     `not_found` when the account has no live session with this id
+         *     (another account's session is never found). 409 `current_session`
+         *     for the session of this request: use `logout` instead. Writes one
+         *     audit log entry (`session_revoke`).
+         */
+        delete: operations["endSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/advice/{indicator_code}": {
         parameters: {
             query?: never;
@@ -1691,6 +1763,48 @@ export interface components {
             current_password?: string;
         };
         /**
+         * @description Browser family, parsed from the User-Agent at sign-in. The raw header is not kept.
+         * @enum {string}
+         */
+        SessionBrowser: "chrome" | "edge" | "firefox" | "safari" | "opera" | "samsung" | "other";
+        /**
+         * @description Operating system, parsed from the User-Agent at sign-in.
+         * @enum {string}
+         */
+        SessionOS: "windows" | "macos" | "ios" | "android" | "chromeos" | "linux" | "other";
+        /** @description One signed-in device (a live session) of the account. */
+        DeviceSession: {
+            /**
+             * @description Names the session for `endSession`. It is not a credential.
+             * @example Jx3k9QeR2mYb7sWv1LpZ0a
+             */
+            id: string;
+            browser: components["schemas"]["SessionBrowser"];
+            os: components["schemas"]["SessionOS"];
+            /**
+             * @description The network the device signed in from, never the full address (IPv4 /24, IPv6 /48). Null when unknown.
+             * @example 203.0.113.0/24
+             */
+            network: string | null;
+            signed_in_at: components["schemas"]["Timestamp"];
+            last_active_at: components["schemas"]["Timestamp"];
+            expires_at: components["schemas"]["Timestamp"];
+            keep_logged_in: boolean;
+            /** @description True for the session of this request (this device). */
+            current: boolean;
+        };
+        DeviceSessionList: {
+            items: components["schemas"]["DeviceSession"][];
+            /** @description SESSION_IDLE_TIMEOUT. A session not used for this long ends. */
+            idle_timeout_seconds: number;
+            /** @description REMEMBER_IDLE_TIMEOUT, the same for a "keep me logged in" session. */
+            remember_idle_timeout_seconds: number;
+        };
+        EndOtherSessionsResult: {
+            /** @description How many other sessions were signed out. */
+            ended: number;
+        };
+        /**
          * @description Two-letter locale code, e.g. `th`.
          * @example th
          */
@@ -2137,7 +2251,7 @@ export interface components {
         /** @enum {string} */
         AdviceList: "RL" | "RI_C" | "RI_T" | "RI_E";
         /** @enum {string} */
-        AuditAction: "user_role_change" | "user_deactivate" | "user_reactivate" | "user_delete" | "advice_edit" | "rl_threshold_edit" | "impact_table_edit" | "export_request" | "export_download";
+        AuditAction: "user_role_change" | "user_deactivate" | "user_reactivate" | "user_delete" | "advice_edit" | "rl_threshold_edit" | "impact_table_edit" | "export_request" | "export_download" | "session_revoke" | "session_revoke_others";
         PageMeta: {
             page: number;
             page_size: number;
@@ -2440,6 +2554,99 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in devices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "Jx3k9QeR2mYb7sWv1LpZ0a",
+                     *           "browser": "chrome",
+                     *           "os": "windows",
+                     *           "network": "203.0.113.0/24",
+                     *           "signed_in_at": "2026-11-29T01:00:00Z",
+                     *           "last_active_at": "2026-11-29T03:14:00Z",
+                     *           "expires_at": "2026-11-29T13:00:00Z",
+                     *           "keep_logged_in": false,
+                     *           "current": true
+                     *         }
+                     *       ],
+                     *       "idle_timeout_seconds": 1800,
+                     *       "remember_idle_timeout_seconds": 604800
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DeviceSessionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    endOtherSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The other devices are signed out. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "ended": 2
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EndOtherSessionsResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    endSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The device is signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             429: components["responses"]["TooManyRequests"];
         };
     };

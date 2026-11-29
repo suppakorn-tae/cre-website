@@ -139,7 +139,10 @@ func (h handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	// Every other device is signed out; this one keeps a fresh cookie.
 	tok, exp := h.sessions.Issue(p.AccountID, version, p.Remember)
-	h.sessions.SetCookie(w, tok, exp, p.Remember)
+	if err := h.sessions.Begin(r.Context(), w, tok, exp, p.Remember, middleware.DeviceOf(r)); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
