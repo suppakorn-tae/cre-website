@@ -85,7 +85,9 @@ user() { # user <access key> <secret key> <policy>
 # user. The list is a flat JSON object keyed by access key.
 prune() {
   expect "list users" "$(root GET /rustfs/admin/v3/list-users)" 200
-  for u in $(grep -oE '"[^"]+":[[:space:]]*\{' "$tmp/body" | sed 's/^"\([^"]*\)".*/\1/'); do
+  users=$(grep -oE '"[^"]+":[[:space:]]*\{' "$tmp/body" | sed 's/^"\([^"]*\)".*/\1/' || true)
+  # Access keys have no spaces, so splitting on whitespace is safe.
+  for u in $users; do
     keep=0
     for k in "$@"; do [ "$u" = "$k" ] && keep=1; done
     [ "$keep" = 1 ] && continue
