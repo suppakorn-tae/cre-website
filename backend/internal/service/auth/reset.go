@@ -43,10 +43,10 @@ var (
 	// ErrResetMailUnavailable: no mailer is configured (HTTP 503, for every
 	// e-mail, so it reveals nothing about an account).
 	ErrResetMailUnavailable = errors.New("auth: mail not configured")
-	// ErrResetOTPInvalid: wrong code (HTTP 422, /otp).
+	// ErrResetOTPInvalid: the code does not work (HTTP 422, /otp). One answer
+	// for a wrong, expired, spent or never issued code, and for an e-mail
+	// with no account, so it reveals nothing about which e-mails exist.
 	ErrResetOTPInvalid = errors.New("auth: otp invalid")
-	// ErrResetOTPExpired: older than 10 minutes or never issued.
-	ErrResetOTPExpired = errors.New("auth: otp expired")
 	// ErrResetOTPLocked: more than 5 wrong attempts, code invalidated.
 	ErrResetOTPLocked = errors.New("auth: otp locked")
 	// ErrResetPasswordShort and ErrResetPasswordMismatch are field errors.
@@ -195,6 +195,22 @@ func ResetValidatePassword(newPassword, confirmation string) error {
 	return nil
 }
 
+// rejectWithoutCode answers a reset for an e-mail that has no stored code
+// (no account, a Google-only account, or a code that expired). It does the
+// same work as a wrong code: one Argon2id hash and one attempt count, so the
+// answer, the time and the lock after resetMaxAttempts wrong tries match.
+func (s *ResetService) rejectWithoutCode(ctx context.Context, email, otp string) error {
+	_ = HashOTP(make([]byte, argonSaltLen), email, otp)
+	n, err := s.cache.Incr(ctx, resetAttemptsKey(email, "none"), ResetOTPTTL)
+	if err != nil {
+		return fmt.Errorf("auth: count attempt: %w", err)
+	}
+	if n > resetMaxAttempts {
+		return ErrResetOTPLocked
+	}
+	return ErrResetOTPInvalid
+}
+
 // Reset checks the code and stores the new password. On success every
 // session of the account ends (session version bump) and the code is spent.
 func (s *ResetService) Reset(ctx context.Context, email, otp, newPassword, confirmation string) error {
@@ -212,7 +228,7 @@ func (s *ResetService) Reset(ctx context.Context, email, otp, newPassword, confi
 		missing = true
 	}
 	if missing {
-		return ErrResetOTPExpired
+		return s.rejectWithoutCode(ctx, email, otp)
 	}
 	n, err := s.cache.Incr(ctx, resetAttemptsKey(email, rc.Nonce), ResetOTPTTL)
 	if err != nil {
@@ -232,12 +248,12 @@ func (s *ResetService) Reset(ctx context.Context, email, otp, newPassword, confi
 		return fmt.Errorf("auth: consume code: %w", err)
 	}
 	if !won {
-		return ErrResetOTPExpired
+		return ErrResetOTPInvalid
 	}
 	acc, err := s.store.ByEmail(ctx, email)
 	if errors.Is(err, ErrLoginNoAccount) || (err == nil && acc.Status != loginStatusActive) {
 		_ = s.cache.Del(ctx, resetCodeKey(email))
-		return ErrResetOTPExpired
+		return ErrResetOTPInvalid
 	}
 	if err != nil {
 		_ = s.cache.Del(ctx, resetUsedKey(email, rc.Nonce)) // not spent: allow a retry

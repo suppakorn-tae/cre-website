@@ -69,8 +69,6 @@ func resetPassword(s *svc.ResetService) http.HandlerFunc {
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, svc.ErrResetOTPInvalid):
 			loginInvalid(w, r, loginFieldErr{"/otp", "otp_invalid"})
-		case errors.Is(err, svc.ErrResetOTPExpired):
-			loginInvalid(w, r, loginFieldErr{"/otp", "otp_expired"})
 		case errors.Is(err, svc.ErrResetOTPLocked):
 			loginInvalid(w, r, loginFieldErr{"/otp", "otp_locked"})
 		case errors.Is(err, svc.ErrResetPasswordShort):
