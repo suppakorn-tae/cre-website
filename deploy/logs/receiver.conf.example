@@ -1,0 +1,31 @@
+# rsyslog on the separate log host (ASVS V16.4.3). Copy to
+# /etc/rsyslog.d/50-cre-receiver.conf on that host, adjust the paths, install
+# rsyslog-gnutls, and restart rsyslog. It accepts syslog over TLS (RFC 5425)
+# on port 6514 from the app host only, and writes one file per day.
+#
+# Certificates: the log host needs a certificate for its name (the --host the
+# app host forwards to), signed by the CA file given to `setup.sh forward
+# --ca`. The app host sends no client certificate; limit who can connect with
+# the firewall (allow 6514/tcp from the app host's address only).
+#
+# Keep the files readable by root only, and keep them for the retention the
+# team agreed (they hold client IP addresses, see docs/security/policies.md,
+# Log inventory). logrotate with `maxage` does the deleting.
+
+global(
+  DefaultNetstreamDriver="gtls"
+  DefaultNetstreamDriverCAFile="/etc/rsyslog-tls/ca.crt"
+  DefaultNetstreamDriverCertFile="/etc/rsyslog-tls/loghost.crt"
+  DefaultNetstreamDriverKeyFile="/etc/rsyslog-tls/loghost.key"
+)
+
+module(load="imtcp" StreamDriver.Name="gtls" StreamDriver.Mode="1" StreamDriver.AuthMode="anon")
+input(type="imtcp" port="6514" ruleset="cre")
+
+template(name="cre-file" type="string" string="/var/log/cre/%HOSTNAME%/%$YEAR%-%$MONTH%-%$DAY%.log")
+
+ruleset(name="cre") {
+  action(type="omfile" dynaFile="cre-file" template="RSYSLOG_SyslogProtocol23Format"
+         fileCreateMode="0600" dirCreateMode="0700")
+  stop
+}

@@ -15,6 +15,16 @@ x-required:
   - ${SMTP_PASSWORD:?Brevo SMTP key}
   - ${GOOGLE_CLIENT_SECRET:?required in production}
 
+# Logs go to the host journal (ASVS V16.4.2, V16.4.3; ISO 8.15, gap G2): they
+# outlive the container, are kept for the retention set by
+# deploy/logs/setup.sh journald, and can be shipped off the host with
+# deploy/logs/setup.sh forward. `docker logs` still works. The tag
+# cre.<container> is what the forwarder selects.
+x-journald: &journald
+  driver: journald
+  options:
+    tag: "cre.{{.Name}}"
+
 x-limits-small: &limits-small
   limits: { cpus: "0.50", memory: 256M }
 x-limits-medium: &limits-medium
@@ -24,6 +34,7 @@ x-limits-large: &limits-large
 
 services:
   caddy:
+    logging: *journald
     restart: always
     volumes:
       - ./Caddyfile.prod:/etc/caddy/Caddyfile:ro
@@ -36,6 +47,7 @@ services:
         <<: *limits-small
 
   web:
+    logging: *journald
     image: ${IMAGE_REGISTRY:?}/cre-web@${IMAGE_DIGEST_WEB:?run deploy/backup/deploy.sh pull to pin IMAGE_TAG}
     build: !reset null
     restart: always
@@ -44,6 +56,7 @@ services:
         <<: *limits-medium
 
   api:
+    logging: *journald
     image: ${IMAGE_REGISTRY:?}/cre-api@${IMAGE_DIGEST_API:?run deploy/backup/deploy.sh pull to pin IMAGE_TAG}
     build: !reset null
     restart: always
@@ -69,6 +82,7 @@ services:
         <<: *limits-medium
 
   worker:
+    logging: *journald
     image: ${IMAGE_REGISTRY:?}/cre-worker@${IMAGE_DIGEST_WORKER:?run deploy/backup/deploy.sh pull to pin IMAGE_TAG}
     build: !reset null
     restart: always
@@ -77,6 +91,7 @@ services:
         <<: *limits-large
 
   migrate:
+    logging: *journald
     image: ${IMAGE_REGISTRY:?}/cre-migrate@${IMAGE_DIGEST_MIGRATE:?run deploy/backup/deploy.sh pull to pin IMAGE_TAG}
     build: !reset null
     restart: "no"
@@ -85,34 +100,40 @@ services:
         <<: *limits-small
 
   db:
+    logging: *journald
     restart: always
     deploy:
       resources:
         <<: *limits-large
 
   keys:
+    logging: *journald
     deploy:
       resources:
         <<: *limits-small
 
   s3-init:
+    logging: *journald
     deploy:
       resources:
         <<: *limits-small
 
   valkey:
+    logging: *journald
     restart: always
     deploy:
       resources:
         <<: *limits-small
 
   rustfs:
+    logging: *journald
     restart: always
     deploy:
       resources:
         <<: *limits-medium
 
   gotenberg:
+    logging: *journald
     restart: always
     deploy:
       resources:
@@ -120,3 +141,7 @@ services:
 
   # No Mailpit in production: it sits in the dev profile and is never
   # started. Do not put "dev" in COMPOSE_PROFILES.
+
+  # From compose.backup.yaml, when backup is on.
+  backup:
+    logging: *journald
