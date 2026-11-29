@@ -55,7 +55,7 @@ else
   ok "forward never sends without checked TLS"
 fi
 for bad in "--ca /x" "--host logs.example.net" "--host bad;host --ca /x" "--host h --port 65x --ca /x" \
-  "--host h --ca relative/ca.crt" "--host h --ca /etc/ca\"bad.crt" "--host h --ca /etc/ca;bad.crt"; do
+  "--host h --ca relative/ca.crt" "--host h --ca /etc/ca;bad.crt"; do
   # shellcheck disable=SC2086 # split the case into arguments on purpose
   if sh "$setup" forward $bad --dry-run >/dev/null 2>&1; then
     fail "forward refuses: $bad"
@@ -63,6 +63,11 @@ for bad in "--ca /x" "--host logs.example.net" "--host bad;host --ca /x" "--host
     ok "forward refuses: $bad"
   fi
 done
+if sh "$setup" forward --host h --ca '/etc/ca"bad.crt' --dry-run >/dev/null 2>&1; then
+  fail "forward refuses a quote in the ca path"
+else
+  ok "forward refuses a quote in the ca path"
+fi
 if sh "$setup" forward --host h --ca "$work/missing.crt" >/dev/null 2>&1; then
   fail "forward refuses a missing ca file"
 else
