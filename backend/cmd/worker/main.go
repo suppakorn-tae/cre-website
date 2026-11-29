@@ -126,7 +126,7 @@ func run() int {
 
 	// One runner per job kind.
 	rt := runtime.New(jobs.New(pool, enq), srv, l)
-	rt.Register(jobs.KindReport, report.NewRunner(report.NewStore(pool), pdf.New(gotenbergURL, gotenbergAuth), store,
+	rt.Register(jobs.KindReport, report.NewRunner(report.NewStore(pool), pdf.New(gotenbergURL, gotenbergAuth, pdf.WithTimeout(cfg.PDFTimeout)), store,
 		report.WithTimeout(cfg.ReportTimeout), report.WithLogger(l)))
 	rt.Register(jobs.KindExport, export.NewRunner(export.NewRepository(pool), store, export.WithTimeout(cfg.ExportTimeout)))
 	if err := rt.Start(ctx); err != nil {

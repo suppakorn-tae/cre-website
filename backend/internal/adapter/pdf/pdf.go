@@ -24,10 +24,11 @@ const (
 	convertPath = "/forms/chromium/convert/html"
 	healthPath  = "/health"
 
-	// DefaultTimeout bounds one attempt (request plus body read).
-	DefaultTimeout = 60 * time.Second
-	// retryDelay is the pause before the single retry on a 5xx response.
-	retryDelay = 500 * time.Millisecond
+	// DefaultTimeout bounds one attempt (request plus body read); the worker sets
+	// it from PDF_TIMEOUT. Keep it above the Gotenberg --api-timeout (90s).
+	DefaultTimeout = 120 * time.Second
+	// RetryDelay is the pause before the single retry on a 5xx response.
+	RetryDelay = 500 * time.Millisecond
 	// waitForFonts makes Chromium hold the print until web fonts are loaded.
 	waitForFonts = "document.fonts.status === 'loaded'"
 
@@ -93,7 +94,7 @@ func New(baseURL string, opts ...Option) *Client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		timeout: DefaultTimeout,
-		delay:   retryDelay,
+		delay:   RetryDelay,
 	}
 	for _, o := range opts {
 		o(c)

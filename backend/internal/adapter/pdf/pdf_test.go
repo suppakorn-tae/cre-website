@@ -11,10 +11,25 @@ import (
 	"time"
 
 	"github.com/suppakorn-tae/cre-website/backend/internal/adapter/pdf"
+	"github.com/suppakorn-tae/cre-website/backend/internal/config"
 )
 
 func fastClient(url string, opts ...pdf.Option) *pdf.Client {
 	return pdf.New(url, append([]pdf.Option{pdf.WithRetryDelay(time.Millisecond)}, opts...)...)
+}
+
+// The worker config checks that two attempts fit in the job limit using its
+// own copy of the retry pause.
+func TestRetryDelayMatchesConfig(t *testing.T) {
+	if pdf.RetryDelay != config.PDFRetryDelay {
+		t.Fatalf("pdf.RetryDelay %s != config.PDFRetryDelay %s", pdf.RetryDelay, config.PDFRetryDelay)
+	}
+}
+
+func TestDefaultTimeoutIsPastGotenbergs(t *testing.T) {
+	if pdf.DefaultTimeout <= 90*time.Second {
+		t.Fatalf("DefaultTimeout %s must exceed the Gotenberg render limit of 90s", pdf.DefaultTimeout)
+	}
 }
 
 func TestRenderSendsHTMLAssetsAndLayout(t *testing.T) {

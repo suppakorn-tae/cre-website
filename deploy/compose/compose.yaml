@@ -186,6 +186,7 @@ services:
       WORKER_EXPORTS_CONCURRENCY: ${WORKER_EXPORTS_CONCURRENCY:-}
       EXPORT_TIMEOUT: ${EXPORT_TIMEOUT:-25m}
       REPORT_TIMEOUT: ${REPORT_TIMEOUT:-5m}
+      PDF_TIMEOUT: ${PDF_TIMEOUT:-120s}
       JOB_STUCK_MARGIN: ${JOB_STUCK_MARGIN:-10m}
       JOB_QUEUED_MAX_AGE: ${JOB_QUEUED_MAX_AGE:-6h}
     # Hash of this service's secrets, set by deploy.sh: a rotated secret
@@ -365,6 +366,9 @@ services:
     # Basic auth on the render routes (deploy/compose/init/gotenberg-start.sh).
     entrypoint: ["/usr/bin/tini", "--", "/bin/sh", "/opt/cre/gotenberg-start.sh"]
     command: []
+    environment:
+      # Render limit, read by gotenberg-start.sh (Gotenberg's own default is 30s).
+      GOTENBERG_API_TIMEOUT: ${GOTENBERG_API_TIMEOUT:-90s}
     volumes:
       - ./init/gotenberg-start.sh:/opt/cre/gotenberg-start.sh:ro
       - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: gotenberg } }
