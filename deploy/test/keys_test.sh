@@ -63,9 +63,17 @@ cp "$k/api/valkey_password" "$work/before"
 run_keys
 same "a second run changes nothing" "$work/before" "$k/api/valkey_password"
 if grep -q "nothing changed" "$work/out"; then ok "a second run says so"; else fail "a second run says so: $(cat "$work/out")"; fi
+cp "$k/api/s3_access_key" "$work/ak_before"
+cp "$k/backup/s3_access_key" "$work/mak_before"
+cp "$k/api/s3_secret_key" "$work/sk_before"
 run_keys rotate
 differ "rotate makes a new password" "$work/before" "$k/api/valkey_password"
 same "rotate keeps the copies in step" "$k/api/valkey_password" "$k/valkey/api_password"
+differ "rotate makes a new s3 secret" "$work/sk_before" "$k/api/s3_secret_key"
+# A new access key would leave the old RustFS user valid after a rotation.
+same "rotate keeps the app s3 access key" "$work/ak_before" "$k/api/s3_access_key"
+same "rotate keeps the mirror s3 access key" "$work/mak_before" "$k/backup/s3_access_key"
+same "s3-init sees the same app access key" "$k/api/s3_access_key" "$k/s3-init/app_access_key"
 if run_keys bogus; then fail "keys refuses an unknown argument"; else ok "keys refuses an unknown argument"; fi
 
 # ---- valkey-start.sh
@@ -95,6 +103,77 @@ if VALKEY_KEYS_DIR="$k/valkey" VALKEY_RUN_DIR="$run" sh "$init/valkey-start.sh" 
   fail "valkey-start refuses a missing password"
 else
   ok "valkey-start refuses a missing password"
+fi
+
+# ---- s3-init.sh, against a stub curl that records what it is asked
+cat >"$work/bin/curl" <<'EOF'
+#!/bin/sh
+# Stub for the RustFS admin and S3 API. Status: 403 for a listing without a
+# prefix and for the bucket probe, 200 otherwise. A request body goes to
+# $S3_LOG.data.<number of requests before this one>.
+out=/dev/null
+method=GET
+url=
+n=$(wc -l <"$S3_LOG")
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift 2 ;;
+    -X) method=$2; shift 2 ;;
+    --data-binary) cp "${2#@}" "$S3_LOG.data.$n"; shift 2 ;;
+    http*) url=$1; shift ;;
+    *) shift ;;
+  esac
+done
+cat >/dev/null
+echo "$method $url" >>"$S3_LOG"
+case $url in
+  */list-users) cat "$S3_USERS" >"$out" ;;
+  *) : >"$out" ;;
+esac
+case $url in
+  *list-type=2*) case $url in *prefix=*) echo 200 ;; *) echo 403 ;; esac ;;
+  *-s3-init-probe) echo 403 ;;
+  *) echo 200 ;;
+esac
+EOF
+chmod +x "$work/bin/curl"
+export S3_LOG="$work/s3.log" S3_USERS="$work/s3.users"
+sec="$work/rootsec"
+mkdir "$sec"
+printf rootak >"$sec/s3_root_access_key"
+printf rootsk >"$sec/s3_root_secret_key"
+run_s3() {
+  : >"$S3_LOG"
+  S3_BUCKET=cre S3_REGION=us-east-1 S3_INIT_ENDPOINT=http://rustfs:9000 S3_INIT_SECRETS_DIR="$sec" \
+    S3_INIT_KEYS_DIR="$k/s3-init" sh "$init/s3-init.sh" >"$work/out" 2>&1
+}
+app_ak=$(cat "$k/s3-init/app_access_key")
+mir_ak=$(cat "$k/s3-init/mirror_access_key")
+printf '{"%s":{"policyName":"cre-app","status":"enabled"},"%s":{"policyName":"cre-mirror","status":"enabled"},"oldapp1":{"policyName":"cre-app","status":"enabled","updatedAt":"x"},"oldmir1":{"status":"enabled"}}' \
+  "$app_ak" "$mir_ak" >"$S3_USERS"
+if run_s3; then ok "s3-init runs"; else fail "s3-init runs: $(cat "$work/out")"; fi
+removed=$(grep -c '^DELETE .*remove-user' "$S3_LOG")
+if grep -q 'DELETE .*remove-user?accessKey=oldapp1$' "$S3_LOG" && grep -q 'DELETE .*remove-user?accessKey=oldmir1$' "$S3_LOG" && [ "$removed" = 2 ]; then
+  ok "s3-init removes the users it did not set, and only those"
+else
+  fail "s3-init removes the users it did not set: $(cat "$S3_LOG")"
+fi
+printf '{}' >"$S3_USERS"
+run_s3
+if grep -q 'remove-user' "$S3_LOG"; then fail "s3-init removes nothing from an empty list"; else ok "s3-init removes nothing from an empty list"; fi
+if grep -q "set-user-or-group-policy?policyName=cre-app&userOrGroup=$app_ak" "$S3_LOG"; then ok "s3-init attaches cre-app to the app key"; else fail "s3-init attaches cre-app"; fi
+pol=$(grep -n 'add-canned-policy?name=cre-app' "$S3_LOG" | cut -d: -f1)
+polfile="$S3_LOG.data.$((pol - 1))"
+if [ -n "$pol" ] && tr -d '\n' <"$polfile" | grep -q '"s3:ListBucket"\],"Resource":\["arn:aws:s3:::cre"\],"Condition":{"StringLike":{"s3:prefix":\["reports","reports/\*","exports","exports/\*"\]}}}'; then
+  ok "cre-app may list only under reports/ and exports/"
+else
+  fail "cre-app may list only under reports/ and exports/: $(head -c 600 "$polfile" 2>&1)"
+fi
+mpol=$(grep -n 'add-canned-policy?name=cre-mirror' "$S3_LOG" | cut -d: -f1)
+if [ -n "$mpol" ] && tr -d '\n' <"$S3_LOG.data.$((mpol - 1))" | grep -q '"s3:prefix":\["reports","reports/\*"\]'; then
+  ok "cre-mirror may list only under reports/"
+else
+  fail "cre-mirror may list only under reports/"
 fi
 
 if [ "$fails" -gt 0 ]; then

@@ -1,13 +1,14 @@
 #!/bin/sh
 # One-shot `s3-init` service (ASVS V13.2.2): with the RustFS root key, makes
 # the bucket and two users that can reach only that bucket, then checks the
-# app user works. Runs on every `up`; each step is safe to repeat, and a
-# rotated key from the `keys` service replaces the old secret.
+# app user works. Runs on every `up`; each step is safe to repeat. A rotated
+# secret from the `keys` service replaces the old one (the access key stays),
+# and any other user is removed, so an old key cannot outlive a rotation.
 #
 #   cre-app     api and worker: read, write and delete objects under
-#               reports/ and exports/, list the bucket. No other bucket, no
-#               bucket creation or deletion, no admin API.
-#   cre-mirror  the nightly reports mirror (backup): read reports/ and list.
+#               reports/ and exports/, list under those two prefixes. No other
+#               bucket, no bucket creation or deletion, no admin API.
+#   cre-mirror  the nightly reports mirror (backup): read reports/ and list it.
 #
 # The root key reaches only rustfs and this service, as compose secrets. It is
 # passed to curl in a config on stdin, never on the command line.
@@ -79,21 +80,41 @@ user() { # user <access key> <secret key> <policy>
     "/rustfs/admin/v3/set-user-or-group-policy?policyName=$3&userOrGroup=$1&isGroup=false")" 200
 }
 
+# prune <access key>...: removes every user except the ones given (a key from
+# an older `keys` volume, or one made by hand). The root key is not a listed
+# user. The list is a flat JSON object keyed by access key.
+prune() {
+  expect "list users" "$(root GET /rustfs/admin/v3/list-users)" 200
+  for u in $(grep -oE '"[^"]+":[[:space:]]*\{' "$tmp/body" | sed 's/^"\([^"]*\)".*/\1/'); do
+    keep=0
+    for k in "$@"; do [ "$u" = "$k" ] && keep=1; done
+    [ "$keep" = 1 ] && continue
+    expect "remove user $u" "$(root DELETE "/rustfs/admin/v3/remove-user?accessKey=$u")" 200
+    echo "s3-init: removed user $u"
+  done
+}
+
 b="arn:aws:s3:::$bucket"
 policy cre-app '{"Version":"2012-10-17","Statement":[
 {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject",
 "s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],
 "Resource":["'"$b"'/reports/*","'"$b"'/exports/*"]},
-{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation",
-"s3:ListBucketMultipartUploads"],"Resource":["'"$b"'"]}]}'
+{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["'"$b"'"],
+"Condition":{"StringLike":{"s3:prefix":["reports","reports/*","exports","exports/*"]}}},
+{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucketMultipartUploads"],
+"Resource":["'"$b"'"]}]}'
 policy cre-mirror '{"Version":"2012-10-17","Statement":[
 {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["'"$b"'/reports/*"]},
-{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":["'"$b"'"]}]}'
+{"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["'"$b"'"],
+"Condition":{"StringLike":{"s3:prefix":["reports","reports/*"]}}},
+{"Effect":"Allow","Action":["s3:GetBucketLocation"],"Resource":["'"$b"'"]}]}'
 
 user "$app_ak" "$app_sk" cre-app
 user "$mir_ak" "$mir_sk" cre-mirror
+prune "$app_ak" "$mir_ak"
 
 # The app user can reach the bucket and nothing more.
-expect "app key listing $bucket" "$(call "$app_ak" "$app_sk" GET "/$bucket?list-type=2&max-keys=1")" 200
+expect "app key listing reports/" "$(call "$app_ak" "$app_sk" GET "/$bucket?list-type=2&max-keys=1&prefix=reports/")" 200
+expect "app key listing the whole bucket" "$(call "$app_ak" "$app_sk" GET "/$bucket?list-type=2&max-keys=1")" 403
 expect "app key creating a bucket" "$(call "$app_ak" "$app_sk" PUT "/$bucket-s3-init-probe")" 403
 echo "s3-init: bucket $bucket ready; users cre-app and cre-mirror set"
