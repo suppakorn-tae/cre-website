@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -31,6 +32,16 @@ import (
 )
 
 func main() {
+	// `api healthcheck <url>` is the container health check (compose.yaml): it
+	// checks the TLS certificate against the internal CA, which the image's
+	// busybox wget cannot.
+	if len(os.Args) == 3 && os.Args[1] == "healthcheck" {
+		if err := health.Probe(context.Background(), os.Args[2], 3*time.Second); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	// Secrets mounted as files (NAME_FILE) become NAME before anything reads them.
 	if err := secretenv.Load(secretenv.OS, secretenv.Names...); err != nil {
 		log.New(os.Stderr, "error").Error("cannot read secret files, exiting", "error", err.Error())
@@ -132,6 +143,13 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	if cfg.TLSCertFile != "" {
+		// Caddy and the web app reach the api over TLS (ASVS V12.3.3).
+		if srv.TLSConfig, err = httpserver.TLSConfig(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil {
+			l.Error("cannot load the TLS certificate, exiting", "error", err.Error())
+			os.Exit(1)
+		}
+	}
 	if err := httpserver.ListenAndServe(ctx, srv, cfg.ShutdownTimeout, l, hc.SetDraining); err != nil {
 		l.Error("api stopped with error", "error", err.Error())
 		os.Exit(1)
