@@ -1800,6 +1800,8 @@ export interface components {
         DashboardProjectList: {
             items: components["schemas"]["DashboardProjectItem"][];
             page: components["schemas"]["PageMeta"];
+            /** @description How many projects one account may own (MAX_PROJECTS_PER_USER). */
+            max_projects: number;
         };
         /**
          * @description An indicator ranked by how many projects have it at H or VH in their

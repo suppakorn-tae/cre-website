@@ -49,9 +49,9 @@ export function ProjectList() {
             <h1 className={dashboard.title}>{t('title')}</h1>
             <p className={dashboard.subtitle}>{t('subtitle')}</p>
           </div>
-          <AddProjectLink label={tDash('addProject')} compactOnPhone withLimit />
+          <AddProjectLink label={tDash('addProject')} compactOnPhone withLimit limitFromPanel />
         </header>
-        <ProjectLimitHint />
+        <ProjectLimitHint fromPanel />
 
         {notice && (
           <div className={styles.notice}>

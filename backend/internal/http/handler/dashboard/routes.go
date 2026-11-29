@@ -14,5 +14,5 @@ func Routes(r chi.Router, d app.Deps) {
 	if d.DB == nil || d.Auth == nil {
 		return
 	}
-	Mount(r, svc.New(d.DB), d.Auth)
+	Mount(r, svc.New(d.DB), d.Auth, d.Config.MaxProjectsPerUser)
 }

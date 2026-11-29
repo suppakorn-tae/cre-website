@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { browserApi } from '@/lib/api/client';
 import type { components } from '@/lib/api/generated/schema';
@@ -30,16 +30,22 @@ export function useDashboard() {
 
 /** Panel of the projects card; `q` searches name, nickname and island (code or Thai name). */
 export function useProjectsPanel(q: string, page: number, enabled: boolean) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: keys.projects(q, page),
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () =>
-      (
+    queryFn: async () => {
+      const data = (
         await browserApi().GET('/dashboard/panels/projects', {
           params: { query: { q: q || undefined, page, page_size: PANEL_PAGE_SIZE } },
         })
-      ).data!,
+      ).data!;
+      // Without a search the total is every project the user owns, so the panel already says
+      // how full the account is. Hand that to the limit hooks instead of asking again.
+      if (!q) queryClient.setQueryData(LIMIT_KEY, limitState(data.page.total, data.max_projects));
+      return data;
+    },
   });
 }
 
@@ -126,16 +132,23 @@ export function useIndicatorNames(enabled: boolean) {
   });
 }
 
+const LIMIT_KEY = ['projects', 'limit'] as const;
+
 /**
  * How many projects the user owns out of the most they may own. One row is enough: the page
  * meta carries the total and the list carries the limit. Undefined until it has loaded, and
  * after a failure, so the create link then stays usable and the server answer decides.
+ * With `fromPanel` it asks nothing: the projects panel on the same page fills it in (see
+ * `useProjectsPanel`), as /projects does. Use `fromPanel` only where that panel is mounted.
  */
-export function useProjectLimit(enabled = true): LimitState | undefined {
+export function useProjectLimit({
+  enabled = true,
+  fromPanel = false,
+}: { enabled?: boolean; fromPanel?: boolean } = {}): LimitState | undefined {
   return (
     useQuery({
-      queryKey: ['projects', 'limit'] as const,
-      enabled,
+      queryKey: LIMIT_KEY,
+      enabled: enabled && !fromPanel,
       queryFn: async () => {
         const { data } = await browserApi().GET('/projects', {
           params: { query: { page: 1, page_size: 1 } },

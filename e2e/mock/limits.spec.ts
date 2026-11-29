@@ -51,18 +51,17 @@ for (const theme of ['light', 'dark'] as const) {
       });
     }
 
-    test('/projects at the limit: the first row does not move when the hint appears', async ({
+    test('/projects at the limit: the first row does not move, no extra limit request', async ({
       page,
     }) => {
       await page.addInitScript(() => {
         localStorage.setItem('cre-mock-max-projects', '3');
-        // Answer the limit request late, so the rows are in the page before the hint can show.
+        // Log every request, to prove the page asks for no limit of its own.
+        const w0 = window as unknown as { __urls: string[] };
+        w0.__urls = [];
         const realFetch = window.fetch.bind(window);
         window.fetch = async (input, init) => {
-          const url = input instanceof Request ? input.url : String(input);
-          if (/\/projects\?.*page_size=1(&|$)/.test(url)) {
-            await new Promise((resolve) => setTimeout(resolve, 1_500));
-          }
+          w0.__urls.push(input instanceof Request ? input.url : String(input));
           return realFetch(input, init);
         };
         // Record the top of the first project row on every frame, and when the hint shows.
@@ -93,6 +92,10 @@ for (const theme of ['light', 'dark'] as const) {
         return { tops: w.__tops, hintAt: w.__hintAt };
       });
       expect(tops.length).toBeGreaterThan(0);
+      // The limit comes with the project list: no GET /projects?page_size=1 on this page.
+      const urls = await page.evaluate(() => (window as unknown as { __urls: string[] }).__urls);
+      expect(urls.some((u) => u.includes('/dashboard/panels/projects'))).toBe(true);
+      expect(urls.filter((u) => /\/api\/v1\/projects(\?|$)/.test(u))).toEqual([]);
       // Every frame has the row at one position: before the hint, when it shows, and after.
       expect(new Set(tops).size, `row tops ${[...new Set(tops)]} (hint at frame ${hintAt})`).toBe(
         1,
