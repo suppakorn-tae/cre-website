@@ -94,7 +94,7 @@ Toolchain versions come from the repo: `backend/go.mod`, `.nvmrc` and `packageMa
 ## Merge rules
 
 - CI green and PR title check passing.
-- One approving review. Branch protection on `main` enforces it: a PR without an approval cannot merge. Who reviews depends on what the PR touches:
+- One approving review. Branch protection on `main` enforces it for everyone except repository admins: a PR without an approval cannot merge. The repository owner (Tae) is the only admin and may merge without a GitHub approval, but still only after green required checks and an APPROVE verdict from a reviewer who did not write the code. Who reviews depends on what the PR touches:
   - **Most PRs:** a reviewer agent that did not write the code. It runs the review checklist in the Linear agent guide, posts its verdict as a PR comment, and squash-merges when CI is green and the verdict is APPROVE.
   - **Human review required (Tae):** PRs labelled `hotspot` or `needs-decision`, and any PR that changes `contracts/`, `backend/migrations/`, `backend/internal/http/router.go`, `deploy/` or `.github/workflows/`. A reviewer agent may still review these, but only a human merges them.
 - Branch up to date with main.
