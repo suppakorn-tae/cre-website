@@ -51,7 +51,10 @@ export interface paths {
          * @description For accounts that have a password. 422 codes:
          *     `/current_password`: `current_password_incorrect` (UC-04 4a);
          *     `/new_password`: `password_too_short` (4b), `password_too_common` (on the
-         *     embedded list of common passwords, compared ignoring case);
+         *     embedded list of common passwords, compared ignoring case, or the
+         *     password contains a context-specific word: the product name or its short
+         *     forms, the domain, the project code name or the Thai tagline, compared
+         *     ignoring case and punctuation; see `docs/security/policies.md`);
          *     `/new_password_confirmation`: `password_mismatch`. An account without a
          *     password gets 409 `no_password`.
          */
@@ -79,7 +82,10 @@ export interface paths {
          *     (intent `link`) and the callback result `linked` or `already_linked`.
          *     409 `password_required` when the account has no password, because one
          *     sign-in method must remain (UC-04 1f). 409 `google_not_linked` when no
-         *     Google account is linked.
+         *     Google account is linked. Re-authentication (ASVS V7.5.1): the body
+         *     carries `current_password`; 422 `current_password_incorrect` when wrong
+         *     (same limit as `changePassword`). Like a password change, it ends every
+         *     other session.
          */
         delete: operations["unlinkGoogle"];
         options?: never;
@@ -511,7 +517,10 @@ export interface paths {
          *     e-mails a 6-digit OTP. Nothing is written to Postgres until the OTP is
          *     verified. Validation (422) codes: `invalid_email`, `password_too_short`,
          *     `password_too_common` (on `/password`: in the embedded list of common
-         *     passwords (8 or more characters), compared ignoring case),
+         *     passwords (8 or more characters), compared ignoring case, and also when
+         *     the password contains a context-specific word: the product name or its
+         *     short forms, the domain, the project code name or the Thai tagline,
+         *     compared ignoring case and punctuation; see `docs/security/policies.md`),
          *     `password_mismatch` (on `/password_confirmation`),
          *     `retention_not_accepted`, `terms_not_accepted`. A second start for the
          *     same e-mail inside the 60 s cool-down returns 429 `otp_resend_cooldown`.
@@ -671,8 +680,11 @@ export interface paths {
          * Verify the OTP and set a new password (UC-02 1e, 1f)
          * @description On success stores the new hash and ends every session of the account.
          *     The client then returns to log in; no cookie is set. 422 codes:
-         *     `/otp`: `otp_invalid`, `otp_expired`, `otp_locked` (password
-         *     unchanged, UC-02 1g); `/new_password`: `password_too_short`, `password_too_common`;
+         *     `/otp`: `otp_invalid` (wrong, expired, spent or never issued code, or an
+         *     e-mail with no account: one answer and the same response time, so it does
+         *     not show which e-mails are registered), `otp_locked` (password
+         *     unchanged, UC-02 1g); `/new_password`: `password_too_short`, `password_too_common` (common
+         *     password, or one that contains a context-specific word, as at sign-up);
          *     `/new_password_confirmation`: `password_mismatch`.
          */
         post: operations["resetPassword"];
@@ -698,7 +710,9 @@ export interface paths {
          *     need a session (401 otherwise); `login` and `signup` are public, so
          *     this operation accepts both with or without a session. `link` is
          *     rejected with 409 `google_already_linked` if the account already has a
-         *     Google id.
+         *     Google id. `link` also needs `current_password` (ASVS V7.5.1): a wrong
+         *     one gives 422 `current_password_incorrect` and no URL, and the limit is
+         *     the one of `changePassword`.
          */
         post: operations["startGoogleAuth"];
         delete?: never;
@@ -1608,6 +1622,14 @@ export interface components {
         GoogleIntent: "login" | "signup" | "link" | "reauth";
         GoogleStartRequest: {
             intent: components["schemas"]["GoogleIntent"];
+            /**
+             * Format: password
+             * @description Re-authentication (ASVS V7.5.1). Required for intent `link` on an
+             *     account that has a password. Checked before the Google URL is made,
+             *     never stored; a short-lived proof is kept in the server-side OAuth
+             *     state. Ignored for the other intents.
+             */
+            current_password?: string;
         };
         GoogleStartResponse: {
             /**
@@ -1653,6 +1675,11 @@ export interface components {
             current_password: string;
             new_password: components["schemas"]["Password"];
             new_password_confirmation: components["schemas"]["Password"];
+        };
+        /** @description Re-authentication before unlinking Google (ASVS V7.5.1). */
+        UnlinkGoogleRequest: {
+            /** Format: password */
+            current_password: string;
         };
         /**
          * @description Re-authentication (UC-04 1a). Accounts with a password send
@@ -1800,6 +1827,8 @@ export interface components {
         DashboardProjectList: {
             items: components["schemas"]["DashboardProjectItem"][];
             page: components["schemas"]["PageMeta"];
+            /** @description How many projects one account may own (MAX_PROJECTS_PER_USER). */
+            max_projects: number;
         };
         /**
          * @description An indicator ranked by how many projects have it at H or VH in their
@@ -2387,7 +2416,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "current_password": "รหัสผ่านทดสอบ-2569"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UnlinkGoogleRequest"];
+            };
+        };
         responses: {
             /** @description The updated account. */
             200: {
@@ -2401,6 +2439,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     adminGetAdvice: {

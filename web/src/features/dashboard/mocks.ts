@@ -4,6 +4,7 @@ import { createOpenApiHttp } from 'openapi-msw';
 import type { components, paths } from '@/lib/api/generated/schema';
 
 import { mockCatalogue } from '../../mocks/catalogue';
+import { MAX_PROJECTS_FLAG, MOCK_MAX_PROJECTS, mockLimit } from '../../mocks/limits';
 
 import { getProjectStore } from '../projects/mocks';
 import type { DashboardProjectItem, DashboardSummary } from './api';
@@ -173,6 +174,7 @@ export const dashboardHandlers: HttpHandler[] = [
     return response(200).json({
       items: found.slice((page - 1) * pageSize, page * pageSize),
       page: { page, page_size: pageSize, total: found.length },
+      max_projects: mockLimit(MAX_PROJECTS_FLAG, MOCK_MAX_PROJECTS),
     });
   }),
   http.get('/dashboard/panels/top-indicators', ({ response }) =>

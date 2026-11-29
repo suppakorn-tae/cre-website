@@ -52,6 +52,19 @@ func (p GooglePGStore) ByID(ctx context.Context, id string) (GoogleAccount, erro
 	return googleRow(r.ID, r.Status, r.SessionVersion, r.HasPassword, r.HasGoogle, err)
 }
 
+// PasswordHash implements GoogleStore.
+func (p GooglePGStore) PasswordHash(ctx context.Context, id string) (string, error) {
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return "", ErrLoginNoAccount
+	}
+	h, err := sqlc.New(p.DB).GetAccountPasswordHash(ctx, u)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrLoginNoAccount
+	}
+	return h.String, err
+}
+
 // UnlinkSub implements GoogleStore.
 func (p GooglePGStore) UnlinkSub(ctx context.Context, id string) (bool, error) {
 	u, err := uuid.Parse(id)

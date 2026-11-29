@@ -65,6 +65,35 @@ function errorBody(code: string, message: string) {
   return { error: { code, message } };
 }
 
+const GOOGLE_FLAG = 'cre-mock-google-linked';
+
+/**
+ * Mock mode keeps "Google is linked" in sessionStorage, so a link survives the
+ * trip to Google and back (the page reloads) and an unlink can follow it.
+ */
+function googleLinked(): boolean {
+  try {
+    return globalThis.sessionStorage?.getItem(GOOGLE_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setGoogleLinked(on: boolean) {
+  try {
+    if (on) globalThis.sessionStorage?.setItem(GOOGLE_FLAG, '1');
+    else globalThis.sessionStorage?.removeItem(GOOGLE_FLAG);
+  } catch {
+    /* no storage: the mock account stays as it is */
+  }
+}
+
+const mockPassword = 'รหัสผ่านทดสอบ-2569';
+
+function currentAccount(): Account {
+  return { ...mockAccount, sign_in_methods: { password: true, google: googleLinked() } };
+}
+
 export const authHandlers: HttpHandler[] = [
   http.get('/auth/csrf', ({ response }) =>
     response(200).json(
@@ -103,12 +132,20 @@ export const authHandlers: HttpHandler[] = [
     if (body.otp !== mockOtp) return response(422).json(fieldError('/otp', 'otp_invalid'));
     return response(204).empty();
   }),
-  http.post('/auth/google/start', ({ response }) =>
-    response(200).json({
+  http.post('/auth/google/start', async ({ request, response }) => {
+    const body = await request.clone().json();
+    if (body.intent === 'link') {
+      // The real api checks the password before it makes the Google URL.
+      if (body.current_password !== mockPassword) {
+        return response(422).json(fieldError('/current_password', 'current_password_incorrect'));
+      }
+      setGoogleLinked(true); // as if Google answered `linked`
+    }
+    return response(200).json({
       authorization_url:
         'https://accounts.google.com/o/oauth2/v2/auth?client_id=example&response_type=code&scope=openid%20email&state=4f1c9a&nonce=b27e5d&code_challenge=Zx81&code_challenge_method=S256',
-    }),
-  ),
+    });
+  }),
   http.get('/auth/google/pending', ({ response }) =>
     response(200).json({ email: 'somchai.k@example.co.th', expires_in_seconds: 540 }),
   ),
@@ -128,7 +165,7 @@ export const authHandlers: HttpHandler[] = [
     });
   }),
 
-  http.get('/account', ({ response }) => response(200).json(mockAccount)),
+  http.get('/account', ({ response }) => response(200).json(currentAccount())),
   http.patch('/account', async ({ request, response }) => {
     const body = await request.clone().json();
     return response(200).json({ ...mockAccount, organisation: body.organisation || null });
@@ -136,10 +173,17 @@ export const authHandlers: HttpHandler[] = [
   http.delete('/account', ({ response }) => response(204).empty()),
   http.put('/account/password', async ({ request, response }) => {
     const body = await request.clone().json();
-    if (body.current_password !== 'รหัสผ่านทดสอบ-2569') {
+    if (body.current_password !== mockPassword) {
       return response(422).json(fieldError('/current_password', 'current_password_incorrect'));
     }
     return response(204).empty();
   }),
-  http.delete('/account/google', ({ response }) => response(200).json(mockAccount)),
+  http.delete('/account/google', async ({ request, response }) => {
+    const body = await request.clone().json();
+    if (body.current_password !== mockPassword) {
+      return response(422).json(fieldError('/current_password', 'current_password_incorrect'));
+    }
+    setGoogleLinked(false);
+    return response(200).json(currentAccount());
+  }),
 ];

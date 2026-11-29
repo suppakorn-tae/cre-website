@@ -25,8 +25,8 @@ type Reader interface {
 // Mount registers the dashboard endpoints on r (mounted at /dashboard) behind
 // auth. Tests mount it with fakes; Routes mounts it with the real service.
 // The owner is always the signed-in account, whatever its role.
-func Mount(r chi.Router, s Reader, auth func(http.Handler) http.Handler) {
-	h := handler{s: s}
+func Mount(r chi.Router, s Reader, auth func(http.Handler) http.Handler, maxProjects int) {
+	h := handler{s: s, maxProjects: maxProjects}
 	r.Group(func(r chi.Router) {
 		r.Use(auth)
 		r.Get("/", h.summary)
@@ -36,7 +36,11 @@ func Mount(r chi.Router, s Reader, auth func(http.Handler) http.Handler) {
 	})
 }
 
-type handler struct{ s Reader }
+type handler struct {
+	s Reader
+	// maxProjects is MAX_PROJECTS_PER_USER, the same figure GET /projects returns.
+	maxProjects int
+}
 
 // owner returns the session account, or answers 401.
 func owner(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -113,8 +117,9 @@ type wireItem struct {
 }
 
 type wireList struct {
-	Items []wireItem   `json:"items"`
-	Page  api.PageMeta `json:"page"`
+	Items       []wireItem   `json:"items"`
+	Page        api.PageMeta `json:"page"`
+	MaxProjects int          `json:"max_projects"`
 }
 
 func (h handler) projects(w http.ResponseWriter, r *http.Request) {
@@ -135,8 +140,9 @@ func (h handler) projects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := wireList{
-		Items: make([]wireItem, len(res.Items)),
-		Page:  api.PageMeta{Page: page, PageSize: pageSize, Total: res.Total},
+		Items:       make([]wireItem, len(res.Items)),
+		Page:        api.PageMeta{Page: page, PageSize: pageSize, Total: res.Total},
+		MaxProjects: h.maxProjects,
 	}
 	for i, p := range res.Items {
 		it := wireItem{

@@ -27,6 +27,9 @@ var (
 	ErrSessionRequired  = errors.New("auth: google intent needs a session")
 	ErrGoogleNotLinked  = errors.New("auth: no google account linked")
 	ErrPasswordRequired = errors.New("auth: unlink needs a password on the account")
+	// ErrCurrentPasswordIncorrect: the re-authentication password is wrong
+	// or missing (422 current_password_incorrect).
+	ErrCurrentPasswordIncorrect = errors.New("auth: current password incorrect")
 )
 
 // ReauthKey marks a fresh Google re-authentication of the account; account
@@ -35,9 +38,25 @@ var (
 // pins it).
 func ReauthKey(accountID string) string { return "account:reauth:" + accountID }
 
+// checkPassword re-authenticates the account before it changes its sign-in
+// methods (ASVS V7.5.1) with the same constant-time Argon2id check as a
+// password change. An account without a password has nothing to check.
+func (g *Google) checkPassword(ctx context.Context, accountID, password string) error {
+	hash, err := g.store.PasswordHash(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if hash != "" && !VerifyPassword(password, hash) {
+		return ErrCurrentPasswordIncorrect
+	}
+	return nil
+}
+
 // StartForAccount starts a link or reauth for the signed-in accountID; the
-// callback must arrive in the same account's session.
-func (g *Google) StartForAccount(ctx context.Context, intent, accountID string) (authURL, state string, err error) {
+// callback must arrive in the same account's session. A link first checks
+// password (before any Google URL exists) and keeps only a proof of that in
+// the state, never the password. reauth ignores password.
+func (g *Google) StartForAccount(ctx context.Context, intent, accountID, password string) (authURL, state string, err error) {
 	if intent != IntentLink && intent != IntentReauth {
 		return "", "", ErrGoogleIntent
 	}
@@ -52,8 +71,11 @@ func (g *Google) StartForAccount(ctx context.Context, intent, accountID string) 
 		if acc.HasGoogle {
 			return "", "", ErrGoogleAlreadyLinked
 		}
+		if err := g.checkPassword(ctx, accountID, password); err != nil {
+			return "", "", err
+		}
 	}
-	return g.begin(ctx, intent, accountID)
+	return g.begin(ctx, intent, accountID, intent == IntentLink)
 }
 
 // link stores sub on the account unless another account has it (FR-09).
@@ -94,8 +116,9 @@ func (g *Google) reauth(ctx context.Context, accountID, sub string) (string, err
 	return ResultReauthed, nil
 }
 
-// Unlink removes the Google id; a password must remain (FR-09).
-func (g *Google) Unlink(ctx context.Context, accountID string) error {
+// Unlink removes the Google id after the account's password is checked
+// (ASVS V7.5.1); a password must remain (FR-09).
+func (g *Google) Unlink(ctx context.Context, accountID, password string) error {
 	acc, err := g.store.ByID(ctx, accountID)
 	if err != nil {
 		return err
@@ -105,6 +128,9 @@ func (g *Google) Unlink(ctx context.Context, accountID string) error {
 	}
 	if !acc.HasPassword {
 		return ErrPasswordRequired
+	}
+	if err := g.checkPassword(ctx, accountID, password); err != nil {
+		return err
 	}
 	ok, err := g.store.UnlinkSub(ctx, accountID)
 	if err == nil && !ok {

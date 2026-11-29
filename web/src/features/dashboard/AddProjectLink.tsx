@@ -24,13 +24,16 @@ export function AddProjectLink({
   label,
   compactOnPhone,
   withLimit,
+  limitFromPanel,
 }: {
   label: string;
   compactOnPhone?: boolean;
   withLimit?: boolean;
+  /** The projects panel on this page supplies the limit, so no request of its own. */
+  limitFromPanel?: boolean;
 }) {
   const t = useTranslations('projects.limit');
-  const limit = useProjectLimit(withLimit);
+  const limit = useProjectLimit({ enabled: withLimit, fromPanel: limitFromPanel });
   const off = limit?.atLimit === true;
   const className = compactOnPhone ? `${styles.addLink} ${styles.addCompact}` : styles.addLink;
   const content = (
@@ -68,9 +71,9 @@ export function AddProjectLink({
 }
 
 /** Says why "add project" is off and how to get a slot back. An empty slot below the limit. */
-export function ProjectLimitHint() {
+export function ProjectLimitHint({ fromPanel }: { fromPanel?: boolean }) {
   const t = useTranslations('projects.limit');
-  const limit = useProjectLimit();
+  const limit = useProjectLimit({ fromPanel });
   // The slot keeps its line while the limit loads and below it, so the hint appearing does
   // not push the page down.
   return (

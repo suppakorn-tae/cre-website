@@ -36,6 +36,7 @@ type accountLimited struct {
 
 var accountLimitedRoutes = []accountLimited{
 	{"DELETE /account", "DELETE", "/account", `{"password":"wrong-password"}`, 5},
+	{"DELETE /account/google", "DELETE", "/account/google", `{"current_password":"wrong"}`, 10},
 	{"PUT /account/password", "PUT", "/account/password", `{"current_password":"wrong","new_password":"another-password-1"}`, 10},
 }
 

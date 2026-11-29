@@ -5,7 +5,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 
-import { Alert, Button, ConfirmDialog, GoogleMark, Icon } from '@/components/ui';
+import { Alert, Button, ConfirmDialog, FieldError, GoogleMark, Icon } from '@/components/ui';
+import { LoginPasswordField } from '@/features/auth/login/LoginPasswordField';
 
 import { canUnlinkGoogle, classifyUnlinkFailure } from './account';
 import styles from './account.module.css';
@@ -19,25 +20,70 @@ export function MethodsSection({ account }: { account: Account }) {
   const failureText = useFailureText();
   const queryClient = useQueryClient();
   const methods = account.sign_in_methods;
-  const [confirming, setConfirming] = useState(false);
+  // Linking and unlinking both ask for the current password first (ASVS V7.5.1).
+  const [prompt, setPrompt] = useState<'link' | 'unlink' | null>(null);
+  const [password, setPassword] = useState('');
+  const [promptError, setPromptError] = useState<string>();
   const [done, setDone] = useState(false);
 
+  function closePrompt() {
+    setPrompt(null);
+    setPassword('');
+    setPromptError(undefined);
+  }
+
+  /** The wrong password and the rate limit stay in the dialog; the rest go to the page. */
+  function onPromptError(e: unknown): boolean {
+    if (!(e instanceof AuthApiError)) return false;
+    const kind = classifyUnlinkFailure(e);
+    if (kind === 'passwordIncorrect') setPromptError(t('passwordIncorrect'));
+    else if (kind === 'rate_limited') setPromptError(failureText(e));
+    else return false;
+    return true;
+  }
+
   const link = useMutation({
-    mutationFn: () => accountApi.startGoogle('link'),
+    mutationFn: () => accountApi.startGoogle('link', methods.password ? password : undefined),
     onSuccess: (url) => window.location.assign(url),
+    onError: (e) => {
+      if (!onPromptError(e)) closePrompt();
+    },
   });
   const linkBusy = link.isPending || link.isSuccess;
 
   const unlink = useMutation({
-    mutationFn: accountApi.unlinkGoogle,
+    mutationFn: () => accountApi.unlinkGoogle(password),
     onMutate: () => setDone(false),
     onSuccess: (next) => {
       queryClient.setQueryData(['account'], next);
-      setConfirming(false);
+      closePrompt();
       setDone(true);
     },
-    onError: () => setConfirming(false),
+    onError: (e) => {
+      if (!onPromptError(e)) closePrompt();
+    },
   });
+
+  const busy = linkBusy || unlink.isPending;
+
+  function openPrompt(kind: 'link' | 'unlink') {
+    link.reset();
+    unlink.reset();
+    setPassword('');
+    setPromptError(undefined);
+    setPrompt(kind);
+  }
+
+  function confirm() {
+    if (busy || !prompt) return;
+    if (methods.password && password === '') {
+      setPromptError(t('passwordRequired'));
+      return;
+    }
+    setPromptError(undefined);
+    if (prompt === 'link') link.mutate();
+    else unlink.mutate();
+  }
 
   function errorText(): string | undefined {
     if (link.isError) return failureText(link.error, t('linkFailed'));
@@ -94,7 +140,7 @@ export function MethodsSection({ account }: { account: Account }) {
               disabled={!unlinkable || unlink.isPending}
               aria-describedby={unlinkable ? undefined : 'google-only-reason'}
               icon={<Icon icon={IconUnlink} size={16} />}
-              onClick={() => setConfirming(true)}
+              onClick={() => openPrompt('unlink')}
             >
               {t('unlink')}
             </Button>
@@ -104,7 +150,7 @@ export function MethodsSection({ account }: { account: Account }) {
               size="sm"
               disabled={linkBusy}
               icon={<GoogleMark size={16} />}
-              onClick={() => link.mutate()}
+              onClick={() => openPrompt('link')}
             >
               {linkBusy ? t('linking') : t('link')}
             </Button>
@@ -117,19 +163,43 @@ export function MethodsSection({ account }: { account: Account }) {
         </p>
       )}
       <ConfirmDialog
-        open={confirming}
-        destructive
-        icon={<Icon icon={IconUnlink} size={20} />}
-        confirmIcon={<Icon icon={IconUnlink} size={16} />}
+        open={prompt !== null}
+        destructive={prompt === 'unlink'}
+        icon={prompt === 'link' ? <GoogleMark size={20} /> : <Icon icon={IconUnlink} size={20} />}
+        confirmIcon={
+          prompt === 'link' ? <GoogleMark size={16} /> : <Icon icon={IconUnlink} size={16} />
+        }
         closeLabel={tUi('close')}
-        title={t('unlinkTitle')}
-        confirmLabel={t('unlink')}
+        title={prompt === 'link' ? t('linkTitle') : t('unlinkTitle')}
+        confirmLabel={prompt === 'link' ? t('linkConfirm') : t('unlink')}
         cancelLabel={t('unlinkCancel')}
-        onConfirm={() => unlink.mutate()}
-        onCancel={() => setConfirming(false)}
+        onConfirm={confirm}
+        onCancel={() => {
+          if (!busy) closePrompt();
+        }}
       >
-        <p>{t('unlinkText1')}</p>
-        <p>{t('unlinkText2')}</p>
+        {prompt === 'link' ? (
+          <p>{t('linkText')}</p>
+        ) : (
+          <>
+            <p>{t('unlinkText1')}</p>
+            <p>{t('unlinkText2')}</p>
+          </>
+        )}
+        {methods.password && (
+          <div className={styles.verify}>
+            <p className={styles.mutedSmall}>{t('verify')}</p>
+            <LoginPasswordField
+              label={t('currentPassword')}
+              value={password}
+              onChange={(v) => {
+                setPassword(v);
+                setPromptError(undefined);
+              }}
+            />
+          </div>
+        )}
+        {promptError && <FieldError>{promptError}</FieldError>}
       </ConfirmDialog>
     </section>
   );

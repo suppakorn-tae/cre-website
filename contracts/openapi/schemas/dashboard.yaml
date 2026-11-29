@@ -138,7 +138,7 @@ DashboardProjectItem:
       description: Average RM of the latest submitted version.
 DashboardProjectList:
   type: object
-  required: [items, page]
+  required: [items, page, max_projects]
   properties:
     items:
       type: array
@@ -146,6 +146,10 @@ DashboardProjectList:
         $ref: '#/DashboardProjectItem'
     page:
       $ref: common.yaml#/schemas/PageMeta
+    max_projects:
+      type: integer
+      minimum: 1
+      description: How many projects one account may own (MAX_PROJECTS_PER_USER).
 DashboardTopIndicator:
   type: object
   description: |

@@ -109,7 +109,8 @@ func TestPasswordChangeEndsEveryOtherSession(t *testing.T) {
 	}
 }
 
-// V7.5.1 and V6.2.3: changing the password and deleting the account need the
+// V7.5.1 and V6.2.3: changing the password, deleting the account and unlinking
+// Google (linking is in google_test.go, TestGoogleLinkNeedsPassword) need the
 // current password, and a wrong one changes nothing.
 func TestSensitiveActionsNeedTheCurrentPassword(t *testing.T) {
 	e := newEnv(t)
@@ -146,6 +147,30 @@ func TestSensitiveActionsNeedTheCurrentPassword(t *testing.T) {
 	if !e.signedIn(t, tok) {
 		t.Fatal("the account was deleted or signed out")
 	}
+
+	// Unlinking Google needs the password too (V7.5.1): a stolen session
+	// cannot remove the owner's other way in.
+	if _, err := e.db.Exec(context.Background(), `UPDATE account SET google_sub = 'g-reauth' WHERE id = $1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"no password": `{}`, "wrong password": `{"current_password":"not-my-password"}`} {
+		w := e.do(req{method: "DELETE", path: "/account/google", as: me, csrf: true, origin: origin, body: body})
+		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "current_password_incorrect") {
+			t.Errorf("unlink with %s: status %d, want 422 current_password_incorrect: %s", name, w.Code, w.Body)
+		}
+	}
+	var sub *string
+	if err := e.db.QueryRow(context.Background(), `SELECT google_sub FROM account WHERE id = $1`, a.ID).Scan(&sub); err != nil || sub == nil {
+		t.Fatalf("google id after the refused unlinks: %v %v", sub, err)
+	}
+	if !e.signedIn(t, tok) {
+		t.Fatal("a refused unlink signed the account out")
+	}
+	w = e.do(req{
+		method: "DELETE", path: "/account/google", as: me, csrf: true, origin: origin,
+		body: `{"current_password":"Lantern-Harbour-7731"}`,
+	})
+	wantStatus(t, w.Code, http.StatusOK, w.Body.String())
 }
 
 // V6.2.9: passwords of 64 characters and more are accepted, up to the

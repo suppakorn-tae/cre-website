@@ -73,6 +73,9 @@ type GoogleStore interface {
 	// LinkSub reports false when the account is not active or already has a
 	// Google id; ErrGoogleAlreadyLinked when another account has sub.
 	LinkSub(ctx context.Context, id, sub string) (bool, error)
+	// PasswordHash is the hash of an active account's password, "" when it
+	// has none. Lookups return ErrLoginNoAccount.
+	PasswordHash(ctx context.Context, id string) (string, error)
 	// CreateGoogleAccount returns ErrEmailTaken, ErrGoogleAlreadyLinked or
 	// errPseudonymUsed on a unique violation.
 	CreateGoogleAccount(ctx context.Context, a NewAccount, sub string) (Account, error)
@@ -97,6 +100,10 @@ type googleState struct {
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
 	Account  string `json:"account,omitempty"` // link and reauth only
+	// Verified is the proof that the account's password was checked before
+	// this link started (ASVS V7.5.1). It is set on the server only; the
+	// password itself is never stored.
+	Verified bool `json:"verified,omitempty"`
 }
 
 type googlePending struct {
@@ -118,11 +125,11 @@ func (g *Google) Start(ctx context.Context, intent string) (authURL, state strin
 	if intent != IntentLogin && intent != IntentSignup {
 		return "", "", ErrGoogleIntent
 	}
-	return g.begin(ctx, intent, "")
+	return g.begin(ctx, intent, "", false)
 }
 
-func (g *Google) begin(ctx context.Context, intent, accountID string) (authURL, state string, err error) {
-	st := googleState{Intent: intent, Nonce: rand.Text(), Verifier: rand.Text() + rand.Text(), Account: accountID}
+func (g *Google) begin(ctx context.Context, intent, accountID string, verified bool) (authURL, state string, err error) {
+	st := googleState{Intent: intent, Nonce: rand.Text(), Verifier: rand.Text() + rand.Text(), Account: accountID, Verified: verified}
 	state = rand.Text()
 	b, _ := json.Marshal(st)
 	if err := g.cache.Set(ctx, stateKey(state), b, GoogleStateTTL); err != nil {
@@ -194,6 +201,9 @@ func (g *Google) Callback(ctx context.Context, in CallbackInput) (CallbackOutcom
 	}
 	switch st.Intent {
 	case IntentLink:
+		if !st.Verified {
+			return out, nil // no password check came before this link
+		}
 		out.Result, err = g.link(ctx, st.Account, c.Subject)
 	case IntentReauth:
 		out.Result, err = g.reauth(ctx, st.Account, c.Subject)

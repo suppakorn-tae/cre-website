@@ -10,11 +10,11 @@ The rules ASVS asks us to write down are in [`policies.md`](policies.md). The To
 
 | Status | Rows |
 | --- | ---: |
-| Pass | 121 |
-| &nbsp;&nbsp;of which Pass (code and test) | 99 |
+| Pass | 122 |
+| &nbsp;&nbsp;of which Pass (code and test) | 100 |
 | &nbsp;&nbsp;of which Pass (absence) | 8 |
 | &nbsp;&nbsp;of which Pass (review) | 14 |
-| Fail | 10 |
+| Fail | 9 |
 | N/A | 52 |
 | **Total** | **183** |
 
@@ -26,7 +26,6 @@ Each one needs a product or infra decision, so it is not fixed here. Each has a 
 | --- | --- | --- |
 | V6.3.3 | No second factor | Product decision (NFR-02 asks for none); needs a UI and a recovery flow |
 | V7.3.1 | No inactivity timeout | The spec sets only absolute lifetimes (decisions v2.13) |
-| V7.5.1 | Linking and unlinking Google need no re-authentication | UC-04 asks only for a confirmation; needs a contract field and a UI step |
 | V7.5.2 | Users cannot see or end their other sessions | Needs a session store, contract operations and a screen |
 | V12.3.1 | Plain text between containers on the private network | Internal TLS changes `compose.yaml` (not editable from a feature branch) |
 | V12.3.3 | Plain HTTP between internal web services | As V12.3.1 |
@@ -42,13 +41,15 @@ Each fix is its own PR, with a comment on IO-287.
 | ID | Fix | PR |
 | --- | --- | --- |
 | V3.4.3 | The page CSP has `base-uri 'none'` (was `'self'`) | [#312][pr312] |
-| V6.1.2, V6.2.11 | Passwords that contain the product name, domain or tagline are refused; the list is documented | [#313][pr313] |
+| V6.1.2, V6.2.11 | Passwords that contain the product name, domain or tagline are refused; the list is documented (the `password_too_common` text in `contracts/` now says so) | [#313][pr313] |
 | V6.5.2 | Sign-up and reset codes are stored with Argon2id (were salted SHA-256) | [#315][pr315] |
 | V7.4.3 | Linking or unlinking Google ends every other session | [#318][pr318] |
+| V6.3.8, V6.6.3 (no row changes) | A wrong reset code answers `otp_invalid` and takes the same time (one Argon2id hash, same 5-try lock) whether or not the e-mail has an account; `otp_expired` is gone from `POST /auth/password/reset`. Sign-up verify keeps `no_pending_signup`, because sign-up start already says `email_taken` and the web app needs the answer to restart | [#327][pr327] |
 | V15.3.2 | The Google and Gotenberg clients no longer follow redirects | [#319][pr319] |
 | V3.4.6, V4.1.2, V13.4.4, V14.3.2 | Caddy: `frame-ancestors` on every response, HTTPS redirect for pages only, no TRACE, `no-store` on the api | [#322][pr322] |
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
+| V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
 | V2.1.3, V6.1.3, V7.1.x, V11.1.x, V13.1.1, V14.1.x, V15.1.3, V16.1.1 | Sign-in and sessions, business limits, costly functions, data classification, keys, log inventory and communication written down in [`policies.md`](policies.md) | this change |
 
 New tests in this change: [`asvs_l2_test.go`][l2-test] (sessions end on password change, re-authentication for sensitive actions, no lockout, long passwords, no secrets or personal data in logs, download headers and access, mass assignment) and `TestUseDoesNotExtendTheSession` in [session_test.go][session-test] (absolute lifetime).
@@ -179,7 +180,7 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | V7.4.3 | After a factor changes, other sessions can be (or are) ended | Pass | Password change and reset end every other session (`TestPasswordChangeEndsEveryOtherSession` in [asvs_l2_test.go][l2-test]; `TestPasswordResetEndsOtherSessions`). Linking or unlinking Google did not: fixed in [#318][pr318] (`TestGoogleLinkAndUnlinkEndOtherSessions` in [google_test.go][google-h-test]). |
 | V7.4.4 | Every signed-in page has an easy, visible log out | Pass | The account menu in [AppShell.tsx][appshell] has log out, and both signed-in layouts (`(app)` and `(admin)`) use the shell; "log in, then log out" in [login.spec.ts][login-spec]. |
 | V7.4.5 | Admins can end the sessions of one user or of all users | Pass | One user: deactivate (`TestDeactivateEndsSessionAndReactivate` in [users_integration_test.go][admin-users-test]; `TestDeactivatedAccountSessionIsRefused` in [security_test.go][sectest]). All users: replace `SESSION_SECRET`, as documented in [policies.md, Session lifetime][policies-session]. |
-| V7.5.1 | Changing anything that affects authentication needs full re-authentication | Fail | Password change and account deletion need the current password or a fresh Google sign-in (`TestSensitiveActionsNeedTheCurrentPassword` in [asvs_l2_test.go][l2-test]). Linking and unlinking Google need only the session, so a stolen session can add the thief's Google account. The spec says unlink needs only a confirmation (UC-04 1d), and asking for the password needs a contract field and a UI step: a product decision. Comment on IO-287. |
+| V7.5.1 | Changing anything that affects authentication needs full re-authentication | Pass | Password change, account deletion, and now linking and unlinking Google need the current password or a fresh Google sign-in. Password change and deletion: `TestSensitiveActionsNeedTheCurrentPassword` in [asvs_l2_test.go][l2-test]. Unlink: the same test (wrong or missing password gives 422 `current_password_incorrect`, the Google id stays, the session stays), `TestGoogleUnlinkNeedsPassword` and `TestUnlinkGoogleNeedsPassword`. Link: the password is checked before the Google URL exists (`TestGoogleLinkNeedsPassword` in [google_test.go][google-h-test]), the OAuth state keeps a proof flag and never the password (`TestGoogleLinkStateKeepsProofNotPassword`), and a state without the proof cannot link (`TestGoogleLinkNeedsProof`). The check is the constant-time Argon2id one of a password change and shares its per-account limit `RL_ACCOUNT_PASSWORD` (`TestRateLimitsPerAccount`). Each check is logged as a `security event` line with the account id and the outcome, never the password. |
 | V7.5.2 | Users can see their active sessions and end any of them | Fail | There is no list of sessions: tokens are self-contained and only revoked ones are stored. Needs a session store, new contract operations and a screen. Comment on IO-287. |
 | V7.6.1 | RP and IdP session lifetimes and termination behave as documented | Pass | Documented in [policies.md, Session lifetime][policies-session]; account deletion needs a Google sign-in from the last 5 minutes (`TestGoogleReauthSetsAccountKey` in [google_test.go][google-h-test]). |
 | V7.6.2 | A session is created only with the user's consent or action | Pass | A Google sign-in starts only from a button (`POST /auth/google/start`), and the callback needs the single-use `state` bound to this browser (`TestGoogleCallbackRejects`, `TestGoogleStateReplayedOrExpired` in [google_test.go][google-h-test]). Password and code sign-ins are explicit form posts. |
@@ -335,7 +336,7 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 
 ## Gaps
 
-* **Open fails:** the ten rows in [Open fails](#open-fails). Most are infra: TLS, authentication and least privilege between the containers, a secrets vault and off-host logs. They share one fix (an infra issue that changes `compose.yaml`).
+* **Open fails:** the nine rows in [Open fails](#open-fails). Most are infra: TLS, authentication and least privilege between the containers, a secrets vault and off-host logs. They share one fix (an infra issue that changes `compose.yaml`).
 * **Pass (review) without a test:** V1.1.1, V1.3.9, V4.2.1, V11.2.1, V11.2.2, V11.2.3, V12.1.2, V13.3.2, V15.2.3, V15.3.6, V15.3.7, V16.2.3, V16.4.1, V16.4.2. They are met by design or configuration, but nothing in CI would notice a regression.
 * **Not covered by any scan:** request smuggling (V4.2.1), TLS settings (V12.1.2) and the production Caddyfile in front of the real stack. The ZAP baseline scan runs against the e2e stack, which uses the dev Caddyfile.
 * **npm has no CI vulnerability gate** like `govulncheck` (unchanged from Level 1). The SBOM from [#323][pr323] could feed one.
@@ -437,3 +438,4 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
+[pr327]: https://github.com/suppakorn-tae/cre-website/pull/327

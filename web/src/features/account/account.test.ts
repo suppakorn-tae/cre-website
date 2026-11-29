@@ -99,6 +99,15 @@ describe('delete and unlink failures', () => {
     expect(classifyUnlinkFailure(failure(409, 'password_required'))).toBe('passwordRequired');
     expect(classifyUnlinkFailure(failure(409, 'google_not_linked'))).toBe('other');
   });
+
+  it('tells a wrong password from a rate limit on link and unlink', () => {
+    expect(
+      classifyUnlinkFailure(
+        failure(422, 'validation_failed', { '/current_password': 'current_password_incorrect' }),
+      ),
+    ).toBe('passwordIncorrect');
+    expect(classifyUnlinkFailure(failure(429))).toBe('rate_limited');
+  });
 });
 
 describe('canUnlinkGoogle', () => {
