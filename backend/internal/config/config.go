@@ -21,8 +21,11 @@ type Common struct {
 	ValkeyAddr string
 	// ValkeyUsername and ValkeyPassword (VALKEY_USERNAME, VALKEY_PASSWORD)
 	// sign in to a Valkey ACL user. Both empty: no AUTH (local tests).
-	ValkeyUsername  string
-	ValkeyPassword  string
+	ValkeyUsername string
+	ValkeyPassword string
+	// ValkeyTLS (VALKEY_TLS) connects with TLS (rediss://). The server
+	// certificate is checked against the system roots plus SSL_CERT_DIR.
+	ValkeyTLS       bool
 	LogLevel        string
 	ShutdownTimeout time.Duration
 	// RequireAppRole (DB_REQUIRE_APP_ROLE) makes a startup error of the
@@ -35,6 +38,9 @@ type API struct {
 	Common
 	HTTPAddr       string
 	RequestTimeout time.Duration
+	// TLSCertFile and TLSKeyFile (TLS_CERT_FILE, TLS_KEY_FILE) make the api
+	// serve TLS only. Set both or neither.
+	TLSCertFile, TLSKeyFile string
 	// TrustedProxies are the networks (Caddy) whose forwarding headers are
 	// believed. Empty by default: the TCP peer is the client. Deploy sets it.
 	TrustedProxies []netip.Prefix
@@ -105,6 +111,8 @@ func LoadAPI(get Getenv) (API, error) {
 		Common:         r.common(),
 		HTTPAddr:       r.str("HTTP_ADDR", ":4000"),
 		RequestTimeout: r.duration("REQUEST_TIMEOUT", 30*time.Second),
+		TLSCertFile:    r.str("TLS_CERT_FILE", ""),
+		TLSKeyFile:     r.str("TLS_KEY_FILE", ""),
 		TrustedProxies: r.prefixes("TRUSTED_PROXIES", ""),
 		Env:            strings.ToLower(r.str("APP_ENV", "production")),
 	}
@@ -112,6 +120,9 @@ func LoadAPI(get Getenv) (API, error) {
 	case "production", "development":
 	default:
 		r.errs = append(r.errs, fmt.Errorf("APP_ENV: %q is not production or development", c.Env))
+	}
+	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
+		r.errs = append(r.errs, errors.New("TLS_CERT_FILE and TLS_KEY_FILE must be set together"))
 	}
 	c.SessionSecret = r.str("SESSION_SECRET", "")
 	if (c.Env == "production" || c.SessionSecret != "") && len(c.SessionSecret) < MinSessionSecret {
@@ -175,6 +186,9 @@ func (c Common) ValkeyURL() string {
 			u = p
 		}
 	}
+	if c.ValkeyTLS {
+		u.Scheme = "rediss"
+	}
 	if c.ValkeyPassword != "" {
 		u.User = url.UserPassword(c.ValkeyUsername, c.ValkeyPassword)
 	}
@@ -194,6 +208,7 @@ func (r *reader) common() Common {
 		ValkeyAddr:      r.required("VALKEY_ADDR"),
 		ValkeyUsername:  r.str("VALKEY_USERNAME", ""),
 		ValkeyPassword:  r.str("VALKEY_PASSWORD", ""),
+		ValkeyTLS:       r.boolean("VALKEY_TLS", false),
 		LogLevel:        strings.ToLower(r.str("LOG_LEVEL", "info")),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 25*time.Second),
 		RequireAppRole:  r.boolean("DB_REQUIRE_APP_ROLE", false),
