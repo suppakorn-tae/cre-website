@@ -40,6 +40,9 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/web/.next/standalone ./
 COPY --from=build --chown=node:node /app/web/.next/static ./web/.next/static
 COPY --from=build --chown=node:node /app/web/public ./web/public
+# Serves TLS when WEB_TLS_CERT_FILE and WEB_TLS_KEY_FILE are set (see the file).
+COPY --chown=node:node web/server-tls.mjs ./web/server-tls.mjs
+ENV NODE_OPTIONS=--import=/app/web/server-tls.mjs
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
