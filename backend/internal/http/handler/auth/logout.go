@@ -26,12 +26,18 @@ func logout(sessions *session.Service) http.HandlerFunc {
 	}
 }
 
-// replaceSession sets the cookie of a new sign-in and ends the session the
-// request came with, if any, so a sign-in never leaves an older token of
-// this browser valid. A failed revoke is logged; the sign-in still succeeds.
-func replaceSession(w http.ResponseWriter, r *http.Request, sessions *session.Service, token string, exp time.Time, remember bool) {
+// replaceSession registers the session of a new sign-in, sets its cookie and
+// ends the session the request came with, if any, so a sign-in never leaves
+// an older token of this browser valid. A failed revoke is logged; the
+// sign-in still succeeds. A failed registration is returned and no cookie
+// is set: the token would be refused anyway.
+func replaceSession(w http.ResponseWriter, r *http.Request, sessions *session.Service, token string, exp time.Time, remember bool) error {
 	if err := sessions.RevokeRequest(r); err != nil {
 		slog.ErrorContext(r.Context(), "sign in: revoke previous session failed", "error", err)
 	}
-	sessions.SetCookie(w, token, exp, remember)
+	if err := sessions.Begin(r.Context(), w, token, exp, remember, middleware.DeviceOf(r)); err != nil {
+		slog.ErrorContext(r.Context(), "sign in: register session failed", "error", err)
+		return err
+	}
+	return nil
 }

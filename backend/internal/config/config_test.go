@@ -316,3 +316,56 @@ func TestValkeyUsernameNeedsPassword(t *testing.T) {
 		t.Fatalf("want a VALKEY_PASSWORD error, got %v", err)
 	}
 }
+
+func TestLoadAPIIdleTimeoutDefaults(t *testing.T) {
+	c, err := LoadAPI(apiEnv(map[string]string{"APP_ENV": "development"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionIdleTimeout != 30*time.Minute || c.RememberIdleTimeout != 7*24*time.Hour {
+		t.Fatalf("idle: %s, %s", c.SessionIdleTimeout, c.RememberIdleTimeout)
+	}
+}
+
+func TestLoadAPIIdleTimeoutFromEnv(t *testing.T) {
+	c, err := LoadAPI(apiEnv(map[string]string{
+		"APP_ENV": "development", "SESSION_IDLE_TIMEOUT": "15m", "REMEMBER_IDLE_TIMEOUT": "3d",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionIdleTimeout != 15*time.Minute || c.RememberIdleTimeout != 3*24*time.Hour {
+		t.Fatalf("idle: %s, %s", c.SessionIdleTimeout, c.RememberIdleTimeout)
+	}
+}
+
+// A default longer than a short lifetime is cut to the lifetime; it is not
+// an error, because the operator set only the lifetime.
+func TestLoadAPIIdleDefaultFollowsShortTTL(t *testing.T) {
+	c, err := LoadAPI(apiEnv(map[string]string{"APP_ENV": "development", "SESSION_TTL": "20m", "REMEMBER_TTL": "2d"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SessionIdleTimeout != 20*time.Minute || c.RememberIdleTimeout != 2*24*time.Hour {
+		t.Fatalf("idle: %s, %s", c.SessionIdleTimeout, c.RememberIdleTimeout)
+	}
+}
+
+func TestLoadAPIRejectsBadIdleTimeout(t *testing.T) {
+	for name, extra := range map[string]map[string]string{
+		"not a duration":  {"SESSION_IDLE_TIMEOUT": "soon"},
+		"zero":            {"SESSION_IDLE_TIMEOUT": "0s"},
+		"below the floor": {"SESSION_IDLE_TIMEOUT": "1m"},
+		"past the ttl":    {"SESSION_TTL": "1h", "SESSION_IDLE_TIMEOUT": "2h"},
+		"remember floor":  {"REMEMBER_IDLE_TIMEOUT": "30s"},
+		"remember ttl":    {"REMEMBER_TTL": "7d", "REMEMBER_IDLE_TIMEOUT": "8d"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			extra["APP_ENV"] = "development"
+			_, err := LoadAPI(apiEnv(extra))
+			if err == nil || !strings.Contains(err.Error(), "IDLE_TIMEOUT") {
+				t.Fatalf("want an idle timeout error, got %v", err)
+			}
+		})
+	}
+}

@@ -5,6 +5,10 @@
 // the account record (Valkey cache, Postgres on miss) and rejects the token
 // when the account is not active or the version differs. Role is read from
 // the record, never from the token.
+//
+// With an idle timeout set, each token is also a session in the registry
+// (registry.go): it ends after a time without use, and the account can list
+// and end its sessions.
 package session
 
 import (
@@ -99,6 +103,18 @@ type Config struct {
 	RememberTTL time.Duration // REMEMBER_TTL, default 30d
 	CacheTTL    time.Duration // record cache lifetime, default 30s
 	Insecure    bool          // drop the Secure flag (local http only)
+
+	// IdleTimeout (SESSION_IDLE_TIMEOUT) ends a normal session that is not
+	// used for that long; RememberIdleTimeout (REMEMBER_IDLE_TIMEOUT) does
+	// the same for a "keep me logged in" session. Zero turns the session
+	// registry off (tests only: config always sets it), and then the cache
+	// need not be a valkey.Registry.
+	IdleTimeout         time.Duration
+	RememberIdleTimeout time.Duration // default 7 days
+	// TouchEvery is how often a used session moves its idle deadline,
+	// default 1 minute. A session ends between IdleTimeout-TouchEvery and
+	// IdleTimeout after its last use.
+	TouchEvery time.Duration
 }
 
 // Principal is the authenticated caller of a request.
@@ -109,6 +125,8 @@ type Principal struct {
 	// token.
 	Expires  time.Time
 	Remember bool
+	// SessionID names this session in the registry (the token's jti).
+	SessionID string
 }
 
 // Service checks and manages sessions.
@@ -116,6 +134,7 @@ type Service struct {
 	cfg   Config
 	store Store
 	cache valkey.StateStore
+	reg   valkey.Registry // nil when IdleTimeout is zero
 	now   func() time.Time
 }
 
@@ -133,7 +152,21 @@ func New(cfg Config, store Store, cache valkey.StateStore) (*Service, error) {
 	if cfg.CacheTTL <= 0 {
 		cfg.CacheTTL = 30 * time.Second
 	}
-	return &Service{cfg: cfg, store: store, cache: cache, now: time.Now}, nil
+	svc := &Service{cfg: cfg, store: store, cache: cache, now: time.Now}
+	if cfg.IdleTimeout > 0 {
+		reg, ok := cache.(valkey.Registry)
+		if !ok {
+			return nil, errors.New("session: an idle timeout needs a valkey.Registry cache")
+		}
+		if svc.cfg.RememberIdleTimeout <= 0 {
+			svc.cfg.RememberIdleTimeout = 7 * 24 * time.Hour
+		}
+		if svc.cfg.TouchEvery <= 0 {
+			svc.cfg.TouchEvery = time.Minute
+		}
+		svc.reg = reg
+	}
+	return svc, nil
 }
 
 type claims struct {
@@ -155,7 +188,8 @@ func (s *Service) sign(payload string) string {
 }
 
 // Issue returns a signed token for the account at its current version and the
-// time it expires.
+// time it expires. With the registry on, the token works only after Begin
+// (or Register) has recorded it.
 func (s *Service) Issue(accountID string, version int, remember bool) (string, time.Time) {
 	ttl := s.cfg.SessionTTL
 	if remember {
@@ -282,6 +316,9 @@ func (s *Service) Revoke(ctx context.Context, token string) error {
 	if err := s.cache.Set(ctx, revokedKey(token), []byte("1"), ttl); err != nil {
 		return fmt.Errorf("session: revoke: %w", err)
 	}
+	if s.reg != nil && c.Jti != "" {
+		return s.drop(ctx, c.Sub, []string{c.Jti})
+	}
 	return nil
 }
 
@@ -318,12 +355,19 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	if err != nil {
 		return Principal{}, err
 	}
-	gone, err := s.revoked(ctx, token)
-	if err != nil {
-		return Principal{}, err
-	}
-	if gone {
-		return Principal{}, ErrRevoked
+	var last int64
+	if s.reg != nil {
+		if last, err = s.checkLive(ctx, token, c); err != nil {
+			return Principal{}, err
+		}
+	} else {
+		gone, err := s.revoked(ctx, token)
+		if err != nil {
+			return Principal{}, err
+		}
+		if gone {
+			return Principal{}, ErrRevoked
+		}
 	}
 	r, err := s.record(ctx, c.Sub)
 	if errors.Is(err, ErrNoAccount) {
@@ -335,9 +379,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	if r.Status != StatusActive || r.Version != c.Ver {
 		return Principal{}, ErrRevoked
 	}
+	if s.reg != nil {
+		s.touch(ctx, c, last)
+	}
 	return Principal{
 		AccountID: c.Sub, Role: r.Role,
-		Expires: time.Unix(c.Exp, 0), Remember: c.Rem,
+		Expires: time.Unix(c.Exp, 0), Remember: c.Rem, SessionID: c.Jti,
 	}, nil
 }
 
@@ -358,6 +405,10 @@ func (s *Service) BumpVersion(ctx context.Context, accountID string) (int, error
 	if err := s.cache.Del(ctx, cacheKey(accountID)); err != nil {
 		return v, fmt.Errorf("session: drop cache: %w", err)
 	}
+	if s.reg != nil {
+		// The version already ends the tokens; this empties the list.
+		return v, s.dropAll(ctx, accountID)
+	}
 	return v, nil
 }
 
@@ -369,6 +420,16 @@ func (s *Service) Profile(ctx context.Context, accountID string) (Profile, error
 // Forget drops the cached record, for status or role changes.
 func (s *Service) Forget(ctx context.Context, accountID string) error {
 	return s.cache.Del(ctx, cacheKey(accountID))
+}
+
+// Begin registers a freshly issued token and sets its cookie. Every sign-in
+// path ends here, so every session is listed and has an idle deadline.
+func (s *Service) Begin(ctx context.Context, w http.ResponseWriter, token string, exp time.Time, remember bool, d Device) error {
+	if err := s.Register(ctx, token, d); err != nil {
+		return err
+	}
+	s.SetCookie(w, token, exp, remember)
+	return nil
 }
 
 // SetCookie writes the session cookie. A remembered session persists until
