@@ -97,13 +97,9 @@ type Scheduler struct{ s *asynq.Scheduler }
 // Start it once per deployment; the sweep itself is idempotent, so a second
 // scheduler only repeats it.
 func NewScheduler(rawURL string) (*Scheduler, error) {
-	o, err := asynq.ParseRedisURI(rawURL)
+	ro, err := queue.RedisOpt(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("sweep: parse url: %w", err)
-	}
-	ro, ok := o.(asynq.RedisClientOpt)
-	if !ok {
-		return nil, errors.New("sweep: only single-node redis:// urls are supported")
+		return nil, fmt.Errorf("sweep: %w", err)
 	}
 	loc, err := time.LoadLocation(Timezone)
 	if err != nil {

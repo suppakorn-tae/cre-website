@@ -16,8 +16,13 @@ type Getenv func(key string) (string, bool)
 
 // Common is shared by api and worker.
 type Common struct {
-	DatabaseURL     string
-	ValkeyAddr      string
+	DatabaseURL string
+	// ValkeyAddr is VALKEY_ADDR, host:port (a redis:// URL is also accepted).
+	ValkeyAddr string
+	// ValkeyUsername and ValkeyPassword (VALKEY_USERNAME, VALKEY_PASSWORD)
+	// sign in to a Valkey ACL user. Both empty: no AUTH (local tests).
+	ValkeyUsername  string
+	ValkeyPassword  string
 	LogLevel        string
 	ShutdownTimeout time.Duration
 	// RequireAppRole (DB_REQUIRE_APP_ROLE) makes a startup error of the
@@ -160,6 +165,22 @@ func LoadWorker(get Getenv) (Worker, error) {
 	return c, r.err()
 }
 
+// ValkeyURL is the redis:// URL the Valkey and asynq clients parse: VALKEY_ADDR
+// with the ACL user and password, when set. A VALKEY_ADDR that is already a
+// URL keeps its scheme and path.
+func (c Common) ValkeyURL() string {
+	u := &url.URL{Scheme: "redis", Host: c.ValkeyAddr}
+	if strings.Contains(c.ValkeyAddr, "://") {
+		if p, err := url.Parse(c.ValkeyAddr); err == nil {
+			u = p
+		}
+	}
+	if c.ValkeyPassword != "" {
+		u.User = url.UserPassword(c.ValkeyUsername, c.ValkeyPassword)
+	}
+	return u.String()
+}
+
 type reader struct {
 	get  Getenv
 	errs []error
@@ -171,9 +192,14 @@ func (r *reader) common() Common {
 	c := Common{
 		DatabaseURL:     r.required("DATABASE_URL"),
 		ValkeyAddr:      r.required("VALKEY_ADDR"),
+		ValkeyUsername:  r.str("VALKEY_USERNAME", ""),
+		ValkeyPassword:  r.str("VALKEY_PASSWORD", ""),
 		LogLevel:        strings.ToLower(r.str("LOG_LEVEL", "info")),
 		ShutdownTimeout: r.duration("SHUTDOWN_TIMEOUT", 25*time.Second),
 		RequireAppRole:  r.boolean("DB_REQUIRE_APP_ROLE", false),
+	}
+	if c.ValkeyUsername != "" && c.ValkeyPassword == "" {
+		r.errs = append(r.errs, errors.New("VALKEY_PASSWORD is required when VALKEY_USERNAME is set"))
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
