@@ -17,12 +17,22 @@ type regCache struct {
 	fakeCache
 	h          map[string]map[string][]byte
 	liveWrites int
+
+	// Fault and interleaving hooks, all optional.
+	mgetErr   error  // MGet fails (the registry is unreachable)
+	setErr    error  // Set of a live key fails
+	setXXErr  error  // SetXX fails
+	afterMGet func() // runs once after MGet has read its values (a request in between)
+	beforeHS  func() // runs at the start of HSet
 }
 
 var _ valkey.Registry = (*regCache)(nil)
 
 func (c *regCache) Set(ctx context.Context, k string, v []byte, d time.Duration) error {
 	if strings.HasPrefix(k, "session:live:") {
+		if c.setErr != nil {
+			return c.setErr
+		}
 		c.liveWrites++
 	}
 	return c.fakeCache.Set(ctx, k, v, d)
@@ -36,16 +46,26 @@ func (c *regCache) Del(ctx context.Context, ks ...string) error {
 }
 
 func (c *regCache) MGet(ctx context.Context, ks ...string) ([][]byte, error) {
+	if c.mgetErr != nil {
+		return nil, c.mgetErr
+	}
 	out := make([][]byte, len(ks))
 	for i, k := range ks {
 		if v, err := c.Get(ctx, k); err == nil {
 			out[i] = v
 		}
 	}
+	if f := c.afterMGet; f != nil {
+		c.afterMGet = nil
+		f()
+	}
 	return out, nil
 }
 
 func (c *regCache) SetXX(ctx context.Context, k string, v []byte, d time.Duration) (bool, error) {
+	if c.setXXErr != nil {
+		return false, c.setXXErr
+	}
 	if _, err := c.Get(ctx, k); err != nil {
 		return false, nil
 	}
@@ -53,6 +73,9 @@ func (c *regCache) SetXX(ctx context.Context, k string, v []byte, d time.Duratio
 }
 
 func (c *regCache) HSet(_ context.Context, k, f string, v []byte, _ time.Duration) error {
+	if c.beforeHS != nil {
+		c.beforeHS()
+	}
 	if c.h[k] == nil {
 		c.h[k] = map[string][]byte{}
 	}
