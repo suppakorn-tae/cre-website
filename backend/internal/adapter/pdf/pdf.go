@@ -79,7 +79,11 @@ func WithRetryDelay(d time.Duration) Option { return func(c *Client) { c.delay =
 func New(baseURL string, opts ...Option) *Client {
 	c := &Client{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{},
+		// Gotenberg answers directly; a redirect is not followed (ASVS
+		// V15.3.2) and fails the render as a non-200 answer.
+		http: &http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		timeout: DefaultTimeout,
 		delay:   retryDelay,
 	}

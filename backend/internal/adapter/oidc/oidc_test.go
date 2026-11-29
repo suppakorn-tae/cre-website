@@ -3,6 +3,8 @@ package oidc_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -134,5 +136,19 @@ func TestDiscoveryIssuerMismatch(t *testing.T) {
 	p := oidc.New(oidc.Config{Issuer: fake.Issuer() + "/other", ClientID: clientID})
 	if _, err := p.AuthURL(context.Background(), "s", "n", "c"); err == nil {
 		t.Fatal("discovery of a different issuer accepted")
+	}
+}
+
+// A redirect from the issuer is not followed (ASVS V15.3.2): discovery
+// fails instead of reading the document from wherever it points.
+func TestDiscoveryDoesNotFollowRedirects(t *testing.T) {
+	fake := oidctest.New(t, clientID)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, fake.Issuer()+"/.well-known/openid-configuration", http.StatusFound)
+	}))
+	defer srv.Close()
+	p := oidc.New(oidc.Config{Issuer: srv.URL, ClientID: clientID, ClientSecret: "s", RedirectURL: "https://app.example.com/cb"})
+	if _, err := p.AuthURL(context.Background(), "st", "no", oidc.Challenge("ver")); err == nil {
+		t.Fatal("discovery followed a redirect")
 	}
 }

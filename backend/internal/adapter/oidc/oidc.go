@@ -68,7 +68,12 @@ type Provider struct {
 // New builds a Provider.
 func New(cfg Config) *Provider {
 	if cfg.HTTP == nil {
-		cfg.HTTP = &http.Client{Timeout: 10 * time.Second}
+		// Google's endpoints answer directly. A redirect is not followed
+		// (ASVS V15.3.2): it fails the call like any other non-200 answer.
+		cfg.HTTP = &http.Client{
+			Timeout:       10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	cfg.Issuer = strings.TrimSuffix(cfg.Issuer, "/")
 	return &Provider{cfg: cfg, now: time.Now}
