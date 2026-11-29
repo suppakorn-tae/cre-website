@@ -42,10 +42,10 @@ Without `BACKUP_CIPHER_PASS` no backup can be read. Keep it outside the server.
 ```
 deploy/backup/deploy.sh exec backup gosu postgres pgbackrest --stanza=cre info
 deploy/backup/deploy.sh exec backup gosu postgres pgbackrest --stanza=cre check
-deploy/backup/deploy.sh exec backup busybox wget -qO- http://localhost:9099/cgi-bin/metrics
+deploy/backup/deploy.sh exec backup busybox wget -qO- http://127.0.0.1:9099/cgi-bin/metrics
 ```
 
-Metrics exposed by the backup container (port 9099, private-net only):
+Metrics served inside the backup container (127.0.0.1:9099, not reachable from other containers):
 `backup_enabled`, `backup_last_backup_age_seconds`,
 `backup_last_wal_age_seconds`, `backup_check_ok`. Alert when WAL age is
 over 600 s, backup age over 93600 s (26 h), or `backup_check_ok` is 0.

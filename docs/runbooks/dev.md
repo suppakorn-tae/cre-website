@@ -203,25 +203,37 @@ Needs: way A's setup, Go, ports 80, 443, 5432, 6379, 9000, 3000, 1025, 8025 and 
    $DC up -d --no-deps caddy
    ```
 
-3. In a shell with bash, load the env file and point it at `localhost`. Valkey and Gotenberg need the passwords the `keys` service made, and the S3 calls use the `cre-app` user that `s3-init` made (see [deploy.md, Where secrets live](deploy.md#where-secrets-live)):
+3. Every connection between the services is TLS, checked against the internal CA and the service name (see [deploy.md, Internal TLS](deploy.md#internal-tls)). So the host must reach the infra by those names: add this line to `/etc/hosts` once:
+
+   ```text
+   127.0.0.1 db valkey rustfs gotenberg
+   ```
+
+   Then, in a shell with bash, load the env file, copy the CA and the api certificate out of the `keys` volume, and use the passwords and the `cre-app` user the stack made (see [deploy.md, Where secrets live](deploy.md#where-secrets-live)):
 
    ```sh
    set -a; . deploy/compose/.env; set +a
-   export DATABASE_URL=${DATABASE_URL/@db:/@localhost:}
-   export MIGRATE_DATABASE_URL=${MIGRATE_DATABASE_URL/@db:/@localhost:}
-   export VALKEY_ADDR=localhost:6379 S3_ENDPOINT=http://localhost:9000
-   export GOTENBERG_URL=http://localhost:3000 SMTP_HOST=localhost SMTP_PORT=1025
    key() { $DC run --rm --no-deps -T --entrypoint cat keys "/keys/$1"; }
+   mkdir -p /tmp/cre-tls/ca && chmod 700 /tmp/cre-tls
+   key api/ca/ca.crt >/tmp/cre-tls/ca/ca.crt
+   key api/tls/tls.crt >/tmp/cre-tls/tls.crt && key api/tls/tls.key >/tmp/cre-tls/tls.key
+   export SSL_CERT_DIR=/tmp/cre-tls/ca PGSSLMODE=verify-full PGSSLROOTCERT=/tmp/cre-tls/ca/ca.crt
+   export VALKEY_ADDR=valkey:6379 VALKEY_TLS=true S3_ENDPOINT=https://rustfs:9000
+   export GOTENBERG_URL=https://gotenberg:3000 SMTP_HOST=localhost SMTP_PORT=1025
    export S3_ACCESS_KEY=$(key api/s3_access_key) S3_SECRET_KEY=$(key api/s3_secret_key)
    export VALKEY_USERNAME=api VALKEY_PASSWORD=$(key api/valkey_password)
+   export TLS_CERT_FILE=/tmp/cre-tls/tls.crt TLS_KEY_FILE=/tmp/cre-tls/tls.key
    ```
 
-   For the worker, in its own shell, use its Valkey user and the Gotenberg password instead:
+   The api then serves TLS, as Caddy expects. For the worker, in its own shell, use its Valkey user and the Gotenberg password instead, and no `TLS_*` files:
 
    ```sh
    export VALKEY_USERNAME=worker VALKEY_PASSWORD=$(key worker/valkey_password)
    export GOTENBERG_USERNAME=cre GOTENBERG_PASSWORD=$(key worker/gotenberg_password)
+   unset TLS_CERT_FILE TLS_KEY_FILE
    ```
+
+   Delete `/tmp/cre-tls` when you stop.
 
 4. Apply the migrations and seed data. `migrate` reads `DATABASE_URL`, so give it the owner URL. It also sets the `cre_app` password from `APP_DB_PASSWORD`, which step 3 loaded from the env file:
 
@@ -239,7 +251,7 @@ Needs: way A's setup, Go, ports 80, 443, 5432, 6379, 9000, 3000, 1025, 8025 and 
 Check:
 
 ```sh
-curl http://localhost:4000/healthz
+curl --cacert /tmp/cre-tls/ca/ca.crt --resolve api:4000:127.0.0.1 https://api:4000/healthz
 curl -k https://localhost/api/v1/healthz
 ```
 
@@ -333,6 +345,7 @@ The e2e and load test stacks need no reset: their `down` removes their volumes.
 | Page looks stale, or Next.js shows a build error that a restart does not fix | Delete the cache and restart: `rm -rf web/.next`. |
 | `api` keeps restarting, log says `SESSION_SECRET` | The secret is empty or shorter than 32 bytes. Set it in `deploy/compose/.env` (see first-time setup) and run `make up`. Check with `docker compose -f deploy/compose/compose.yaml logs api`. |
 | `environment variable "X" required by secret "..." is not set` | Your `deploy/compose/.env` is older than `.env.example` and lacks a line compose turns into a secret file (`SMTP_PASSWORD`, `GOOGLE_CLIENT_SECRET` and so on). Add the line from `.env.example`; an empty value is fine for the optional ones. |
+| `api`, `worker` or `migrate` log `pg_hba.conf rejects connection ... no encryption` | Your `deploy/compose/.env` still ends `DATABASE_URL` and `MIGRATE_DATABASE_URL` with `?sslmode=disable`. Remove it from both: compose turns on TLS (`PGSSLMODE=verify-full`), and the database refuses plain connections. |
 | You changed a secret in `deploy/compose/.env`, but the container still uses the old one | Compose does not notice a secret file's new content. Run `docker compose -f deploy/compose/compose.yaml up -d --force-recreate <service>` (`deploy/backup/deploy.sh` does this by itself through a hash label). |
 | `keys`, `s3-init` or `migrate` show `Exited (0)` | Expected: they are one-shot jobs. `keys` makes the internal passwords, `s3-init` makes the bucket and its users. If `s3-init` exits with 1, read `docker compose -f deploy/compose/compose.yaml logs s3-init`. |
 | Where is the OTP e-mail? | In Mailpit (profile `dev`, set by `COMPOSE_PROFILES=dev` in `.env`). Use the command in [Local admin account](#local-admin-account). In way C and D1 it is also at <http://localhost:8025>. |
