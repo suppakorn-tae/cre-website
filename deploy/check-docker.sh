@@ -13,12 +13,24 @@ engine=$(docker version --format '{{.Server.Version}}' 2>/dev/null) || {
   echo "check-docker: cannot reach the Docker daemon" >&2
   exit 1
 }
-compose=$(docker compose version --short 2>/dev/null | sed 's/^v//; s/-.*//') || {
-  echo "check-docker: docker compose is not installed" >&2
-  exit 1
-}
+raw=$(docker compose version --short 2>/dev/null) || raw=
+compose=$(printf '%s' "$raw" | sed 's/^v//; s/-.*//')
+case "$compose" in
+  [0-9]*.[0-9]*) ;;
+  *)
+    echo "check-docker: the Compose plugin (docker compose) is missing or did not answer; install Compose 2.32 or newer." >&2
+    exit 1
+    ;;
+esac
 echo "check-docker: Docker Engine $engine, Compose $compose"
 
+case "$engine" in
+  [0-9]*.[0-9]*) ;;
+  *)
+    echo "check-docker: cannot read the Docker Engine version ($engine)" >&2
+    exit 1
+    ;;
+esac
 e_major=${engine%%.*}
 c_major=${compose%%.*}
 c_rest=${compose#*.}

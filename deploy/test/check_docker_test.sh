@@ -11,7 +11,10 @@ cat >"$work/bin/docker" <<'STUB'
 #!/bin/sh
 case "$1" in
   version) echo "$STUB_ENGINE" ;;
-  compose) echo "$STUB_COMPOSE" ;;
+  compose)
+    [ "$STUB_COMPOSE" = fail ] && exit 1
+    echo "$STUB_COMPOSE"
+    ;;
 esac
 STUB
 chmod +x "$work/bin/docker"
@@ -35,11 +38,16 @@ run 28.0.0 v2.32.0-desktop.1
 check "the minimum passes (desktop compose suffix)" [ "$code" = 0 ]
 run 27.4.0 v2.31.0-desktop.2
 check "docker desktop 27.4 is refused" [ "$code" = 1 ]
-check "the message says to update" sh -c 'printf "%s" "$1" | grep -q "update Docker"' _ "$out"
+says_update() { printf '%s' "$out" | grep -q "update Docker"; }
+check "the message says to update" says_update
 run 28.1.0 2.31.0
 check "compose 2.31 is refused" [ "$code" = 1 ]
 run 29.0.0 1.29.2
 check "compose v1 is refused" [ "$code" = 1 ]
+run 29.0.0 fail
+check "a missing compose plugin is refused" [ "$code" = 1 ]
+run 29.0.0 ""
+check "an empty compose version is refused" [ "$code" = 1 ]
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)"; exit 1; }
 echo "all passed"
