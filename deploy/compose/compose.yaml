@@ -1,14 +1,57 @@
 name: cre
 
+# Secrets (ASVS V13.3.1, IO-287). No secret is in a container's environment:
+# - Secrets from the env file (session, database, SMTP, Google, the RustFS root
+#   key) reach only the services that need them, as compose secrets: files in
+#   /run/secrets, owned by the service's user, mode 0400. The apps read
+#   NAME_FILE (backend/internal/platform/secretenv).
+# - Internal credentials no person needs (the Valkey users, Gotenberg, the
+#   RustFS app and mirror users) are made by the one-shot `keys` service in the
+#   `keys` volume. Each service mounts only its own folder of it, at /run/cre.
+# See docs/runbooks/deploy.md, Secrets.
+secrets:
+  session_secret:
+    environment: SESSION_SECRET
+  database_url:
+    environment: DATABASE_URL
+  migrate_database_url:
+    environment: MIGRATE_DATABASE_URL
+  app_db_password:
+    environment: APP_DB_PASSWORD
+  postgres_password:
+    environment: POSTGRES_PASSWORD
+  smtp_password:
+    environment: SMTP_PASSWORD
+  google_client_secret:
+    environment: GOOGLE_CLIENT_SECRET
+  # The RustFS root key: S3_ACCESS_KEY and S3_SECRET_KEY in the env file. Only
+  # rustfs and s3-init get it; the api and worker use the cre-app user.
+  s3_root_access_key:
+    environment: S3_ACCESS_KEY
+  s3_root_secret_key:
+    environment: S3_SECRET_KEY
+
+# Compose stops at `up` when one of these is empty. An x- field is only
+# checked, never passed to a container, so the value stays out of the env.
+x-required:
+  - ${APP_DB_PASSWORD:?set APP_DB_PASSWORD, the password of the cre_app database role}
+
+# Owner and mode of a secret file for the backend and rustfs images (uid 10001).
+x-app-secret: &app-secret
+  uid: "10001"
+  gid: "10001"
+  mode: 0400
+
 x-app-env: &app-env
-  DATABASE_URL: ${DATABASE_URL}
+  DATABASE_URL_FILE: /run/secrets/database_url
   DB_REQUIRE_APP_ROLE: ${DB_REQUIRE_APP_ROLE:-false}
   VALKEY_ADDR: ${VALKEY_ADDR}
+  VALKEY_PASSWORD_FILE: /run/cre/valkey_password
   S3_ENDPOINT: ${S3_ENDPOINT}
   S3_REGION: ${S3_REGION}
   S3_BUCKET: ${S3_BUCKET}
-  S3_ACCESS_KEY: ${S3_ACCESS_KEY}
-  S3_SECRET_KEY: ${S3_SECRET_KEY}
+  S3_ACCESS_KEY_FILE: /run/cre/s3_access_key
+  S3_SECRET_KEY_FILE: /run/cre/s3_secret_key
   GOTENBERG_URL: ${GOTENBERG_URL}
   SESSION_TTL: ${SESSION_TTL}
   REMEMBER_TTL: ${REMEMBER_TTL}
@@ -48,22 +91,34 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
+      VALKEY_USERNAME: api
       APP_ENV: ${APP_ENV:-production}
-      SESSION_SECRET: ${SESSION_SECRET}
+      SESSION_SECRET_FILE: /run/secrets/session_secret
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_BASE_URL}}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
       GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-}
       SMTP_HOST: ${SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT}
       SMTP_USER: ${SMTP_USER}
-      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       SMTP_FROM: ${SMTP_FROM}
       # Empty: the api requires STARTTLS when APP_ENV is production.
       SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_API:-}" }
+    secrets:
+      - { source: database_url, <<: *app-secret }
+      - { source: session_secret, <<: *app-secret }
+      - { source: smtp_password, <<: *app-secret }
+      - { source: google_client_secret, <<: *app-secret }
+    volumes:
+      - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: api } }
     networks: [private-net, egress-net]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      s3-init: { condition: service_completed_successfully }
       db: { condition: service_healthy }
       valkey: { condition: service_healthy }
       rustfs: { condition: service_healthy }
@@ -75,15 +130,26 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
+      VALKEY_USERNAME: worker
+      GOTENBERG_USERNAME: cre
+      GOTENBERG_PASSWORD_FILE: /run/cre/gotenberg_password
       WORKER_REPORTS_CONCURRENCY: ${WORKER_REPORTS_CONCURRENCY:-}
       WORKER_EXPORTS_CONCURRENCY: ${WORKER_EXPORTS_CONCURRENCY:-}
       EXPORT_TIMEOUT: ${EXPORT_TIMEOUT:-25m}
       REPORT_TIMEOUT: ${REPORT_TIMEOUT:-5m}
       JOB_STUCK_MARGIN: ${JOB_STUCK_MARGIN:-10m}
       JOB_QUEUED_MAX_AGE: ${JOB_QUEUED_MAX_AGE:-6h}
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_WORKER:-}" }
+    secrets:
+      - { source: database_url, <<: *app-secret }
+    volumes:
+      - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: worker } }
     networks: [private-net]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      s3-init: { condition: service_completed_successfully }
       valkey: { condition: service_healthy }
       rustfs: { condition: service_healthy }
       gotenberg: { condition: service_healthy }
@@ -94,10 +160,17 @@ services:
       target: migrate
     restart: "no"
     environment:
-      DATABASE_URL: ${MIGRATE_DATABASE_URL}
+      # The schema owner's URL (MIGRATE_DATABASE_URL in the env file).
+      DATABASE_URL_FILE: /run/secrets/migrate_database_url
       # migrate sets the password of the application role cre_app (the role
       # the api and worker connect as) to this value.
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD, the password of the cre_app database role}
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_MIGRATE:-}" }
+    secrets:
+      - { source: migrate_database_url, <<: *app-secret }
+      - { source: app_db_password, <<: *app-secret }
     networks: [private-net]
     depends_on:
       db: { condition: service_healthy }
@@ -107,8 +180,13 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_DB: ${POSTGRES_DB}
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_DB:-}" }
+    secrets:
+      - { source: postgres_password, uid: "999", gid: "999", mode: 0400 }
     volumes:
       # From 18 on the image keeps PGDATA in /var/lib/postgresql/19/docker.
       - pgdata:/var/lib/postgresql
@@ -119,25 +197,51 @@ services:
       retries: 10
     networks: [private-net]
 
+  # Makes the internal credentials (deploy/compose/init/keys.sh), then exits.
+  keys:
+    image: valkey/valkey:8-alpine
+    restart: "no"
+    entrypoint: ["/bin/sh", "/opt/cre/keys.sh"]
+    command: []
+    volumes:
+      - keys:/keys
+      - ./init/keys.sh:/opt/cre/keys.sh:ro
+    network_mode: none
+
   valkey:
     image: valkey/valkey:8-alpine
     restart: unless-stopped
-    command: ["valkey-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    # ACL users instead of open access (deploy/compose/init/valkey-start.sh).
+    entrypoint: ["tini", "--", "/bin/sh", "/opt/cre/valkey-start.sh"]
+    command: ["--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes:
       - valkey-data:/data
+      - ./init/valkey-start.sh:/opt/cre/valkey-start.sh:ro
+      - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: valkey } }
+    tmpfs:
+      - /run/valkey:mode=0700
     healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/valkey/healthcheck) valkey-cli --no-auth-warning --user healthcheck ping | grep -qx PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
     networks: [private-net]
+    depends_on:
+      keys: { condition: service_completed_successfully }
 
   rustfs:
     image: rustfs/rustfs:1.0.6
     restart: unless-stopped
     environment:
-      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
-      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY}
+      # The root key, read from files; only s3-init uses it after start.
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/s3_root_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/s3_root_secret_key
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_RUSTFS:-}" }
+    secrets:
+      - { source: s3_root_access_key, <<: *app-secret }
+      - { source: s3_root_secret_key, <<: *app-secret }
     volumes:
       - rustfs-data:/data
     healthcheck:
@@ -148,9 +252,39 @@ services:
       start_period: 10s
     networks: [private-net]
 
+  # Makes the bucket and the least-privilege users with the root key
+  # (deploy/compose/init/s3-init.sh), then exits. The api and worker wait for it.
+  s3-init:
+    image: rustfs/rustfs:1.0.6
+    restart: "no"
+    entrypoint: ["/bin/sh", "/opt/cre/s3-init.sh"]
+    command: []
+    environment:
+      S3_BUCKET: ${S3_BUCKET}
+      S3_REGION: ${S3_REGION}
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_RUSTFS:-}" }
+    secrets:
+      - { source: s3_root_access_key, <<: *app-secret }
+      - { source: s3_root_secret_key, <<: *app-secret }
+    volumes:
+      - ./init/s3-init.sh:/opt/cre/s3-init.sh:ro
+      - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: s3-init } }
+    networks: [private-net]
+    depends_on:
+      keys: { condition: service_completed_successfully }
+      rustfs: { condition: service_healthy }
+
   gotenberg:
     image: gotenberg/gotenberg:8
     restart: unless-stopped
+    # Basic auth on the render routes (deploy/compose/init/gotenberg-start.sh).
+    entrypoint: ["/usr/bin/tini", "--", "/bin/sh", "/opt/cre/gotenberg-start.sh"]
+    command: []
+    volumes:
+      - ./init/gotenberg-start.sh:/opt/cre/gotenberg-start.sh:ro
+      - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: gotenberg } }
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
       interval: 10s
@@ -158,6 +292,8 @@ services:
       retries: 10
       start_period: 10s
     networks: [private-net]
+    depends_on:
+      keys: { condition: service_completed_successfully }
 
   mailpit:
     profiles: [dev]
@@ -181,3 +317,5 @@ volumes:
   valkey-data:
   rustfs-data:
   caddy-data:
+  # Internal credentials made by the `keys` service; one folder per service.
+  keys:

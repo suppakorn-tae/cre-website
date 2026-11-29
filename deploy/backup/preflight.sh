@@ -70,7 +70,7 @@ if [ "$enabled" = 1 ]; then
     *rustfs*) fail "BACKUP_S3_ENDPOINT points at RustFS. The repository must be off-site." ;;
   esac
   if [ -n "${BACKUP_S3_KEY:-}" ] && [ "${BACKUP_S3_KEY:-}" = "${S3_ACCESS_KEY:-}" ]; then
-    fail "BACKUP_S3_KEY equals the app's S3_ACCESS_KEY. Backup needs its own credentials."
+    fail "BACKUP_S3_KEY equals S3_ACCESS_KEY (the RustFS root key). Backup needs its own credentials."
   fi
   if [ -n "${BACKUP_S3_BUCKET:-}" ] && [ "${BACKUP_S3_BUCKET:-}" = "${BACKUP_LOCK_S3_BUCKET:-}" ]; then
     fail "BACKUP_LOCK_S3_BUCKET must differ from BACKUP_S3_BUCKET (it is the object-lock repository)."

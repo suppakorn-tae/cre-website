@@ -8,6 +8,13 @@
 # digest on `pull` and passes IMAGE_DIGEST_* here, so a moved tag never
 # changes what runs (IO-245). Run it through deploy/backup/deploy.sh.
 
+# The secrets reach the api as files (compose.yaml, secrets), so their
+# variables are not in its environment. Compose still stops when one is empty.
+x-required:
+  - ${SESSION_SECRET:?required in production}
+  - ${SMTP_PASSWORD:?Brevo SMTP key}
+  - ${GOOGLE_CLIENT_SECRET:?required in production}
+
 x-limits-small: &limits-small
   limits: { cpus: "0.50", memory: 256M }
 x-limits-medium: &limits-medium
@@ -43,16 +50,13 @@ services:
     environment:
       APP_ENV: production
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?}
-      SESSION_SECRET: ${SESSION_SECRET:?required in production}
       SMTP_HOST: ${SMTP_HOST:-smtp-relay.brevo.com}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:?Brevo SMTP login}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:?Brevo SMTP key}
       SMTP_FROM: ${SMTP_FROM:-no-reply@conriskexpert.com}
       # Empty: the api requires STARTTLS when APP_ENV is production.
       SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?}
       GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-}
       RL_REPORT_REQUEST_LIMIT: ${RL_REPORT_REQUEST_LIMIT:-10}
       RL_REPORT_REQUEST_WINDOW: ${RL_REPORT_REQUEST_WINDOW:-10m}
@@ -85,6 +89,16 @@ services:
     deploy:
       resources:
         <<: *limits-large
+
+  keys:
+    deploy:
+      resources:
+        <<: *limits-small
+
+  s3-init:
+    deploy:
+      resources:
+        <<: *limits-small
 
   valkey:
     restart: always

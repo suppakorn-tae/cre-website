@@ -3,6 +3,9 @@
 # Usage: render-config.sh <output-file>
 set -eu
 out=${1:?usage: render-config.sh <output-file>}
+# The off-site keys and the cipher passphrase come as files (compose secrets).
+# shellcheck source=deploy/backup/load-secrets.sh
+. "$(dirname "$0")/load-secrets.sh"
 
 : "${BACKUP_S3_ENDPOINT:?}" "${BACKUP_S3_REGION:?}" "${BACKUP_S3_BUCKET:?}"
 : "${BACKUP_S3_KEY:?}" "${BACKUP_S3_SECRET:?}" "${BACKUP_CIPHER_PASS:?}"
