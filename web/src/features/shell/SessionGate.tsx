@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from 'react';
 
 import { AccountControl, AdminSide, AppShell, type ShellVariant } from './AppShell';
 import { sessionFor } from './guard';
+import { SessionExpiryWatch } from './SessionExpiryWatch';
 import { AccountSkeleton, ContentSkeleton, SideSkeleton } from './Skeletons';
 
 /**
@@ -28,6 +29,7 @@ export function SessionGate({ variant, children }: { variant: ShellVariant; chil
         ) : undefined
       }
     >
+      <SessionExpiryWatch />
       <Suspense fallback={<ContentSkeleton />}>
         <SessionGuard variant={variant}>{children}</SessionGuard>
       </Suspense>

@@ -1,14 +1,16 @@
+import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { cache } from 'react';
 
+import { SESSION_COOKIES } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/errors';
 import type { components } from '@/lib/api/generated/schema';
 import { serverApi } from '@/lib/api/server';
 import { assertNoMocksInProduction, isMockMode, mockRole } from '@/lib/mocks/mock-mode';
 
 import type { ShellVariant } from './AppShell';
-import { LOGIN_PATH } from './login-path';
+import { LOGIN_PATH, SESSION_EXPIRED_PATH } from './login-path';
 
 export type AuthSession = components['schemas']['AuthSession'];
 
@@ -35,9 +37,15 @@ export async function evaluateGuard(
   return { status: 'ok', session };
 }
 
-/** Turns a guard result into a redirect or a 404, or returns the session. */
-export function enforceGuard(result: GuardResult): AuthSession {
-  if (result.status === 'unauthenticated') redirect(LOGIN_PATH);
+/**
+ * Turns a guard result into a redirect or a 404, or returns the session.
+ * A request that brought a session cookie the api refused had a session that
+ * ended (idle, or signed out elsewhere): the log-in page then says so.
+ */
+export function enforceGuard(result: GuardResult, hadSessionCookie = false): AuthSession {
+  if (result.status === 'unauthenticated') {
+    redirect(hadSessionCookie ? SESSION_EXPIRED_PATH : LOGIN_PATH);
+  }
   // A non-admin gets the same 404 as an unknown page, so the admin area
   // does not reveal that it exists.
   if (result.status === 'forbidden') notFound();
@@ -65,7 +73,13 @@ export async function requireSession(options: { requireAdmin: boolean }): Promis
     if (!data) throw new ApiError(500, 'unknown', 'empty session answer');
     return data;
   }, options);
-  return enforceGuard(result);
+  if (result.status !== 'unauthenticated') return enforceGuard(result);
+  // Only a refused request reads the cookies: was there a session that ended?
+  const jar = await cookies();
+  return enforceGuard(
+    result,
+    SESSION_COOKIES.some((name) => jar.has(name)),
+  );
 }
 
 /**

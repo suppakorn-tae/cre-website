@@ -6,6 +6,7 @@ import type { paths } from '@/lib/api/generated/schema';
 import { authHandlers } from './auth';
 import { catalogueHandlers } from './catalogue';
 import { jobHandlers } from './jobs';
+import { sessionHandlers } from './sessions';
 
 // Typed handler factory for the generated API. Domain issues add their
 // handlers to `handlers` as they define endpoints.
@@ -18,6 +19,7 @@ export const handlers: HttpHandler[] = [
   ...authHandlers,
   ...catalogueHandlers,
   ...jobHandlers,
+  ...sessionHandlers,
   // The contract has no endpoints yet, so this one is untyped and mock-only.
   mswHttp.get('*/api/v1/mock-sample', () => HttpResponse.json(mockSampleResponse)),
 ];
