@@ -52,7 +52,7 @@ Images: `ghcr.io/<owner>/<repo>/cre-api`, `cre-worker`, `cre-migrate`, `cre-web`
 
 Tick each item. Do them in this order.
 
-- [ ] **1. Server.** A Linux host with Docker Engine 26 or newer and Compose 2.26 or newer (the stack mounts volume subpaths), a deploy user in the `docker` group, and a clone of this repository. Open ports 80 and 443 to the internet; nothing else is published. Keep the clock in sync (see [Clock](#clock)).
+- [ ] **1. Server.** A Linux host with Docker Engine 28 or newer and Compose 2.32 or newer (the stack mounts volume subpaths and hands each service its secret files with their owner; Engine 27.4 with Compose 2.31 fails there). `deploy.sh up` and `make up` check this first, a deploy user in the `docker` group, and a clone of this repository. Open ports 80 and 443 to the internet; nothing else is published. Keep the clock in sync (see [Clock](#clock)).
 - [ ] **2. GHCR login.** If the packages are private, log in once with a read-only token: `docker login ghcr.io`.
 - [ ] **3. DNS and TLS.** See [DNS and TLS](#dns-and-tls).
 - [ ] **4. Brevo.** See [Brevo](#brevo-otp-e-mail).

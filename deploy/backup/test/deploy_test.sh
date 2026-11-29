@@ -25,7 +25,9 @@ case "$1" in
     case "$3" in *"${STUB_MISSING:-@none@}"*) exit 1 ;; esac
     ;;
   image) printf '%s@%s\n' "${5%:*}" "$(dig "$5")" ;;
+  version) echo "${STUB_ENGINE:-29.0.0}" ;;
   compose)
+    if [ "$2" = version ]; then echo "${STUB_COMPOSE:-2.40.0}"; exit 0; fi
     echo "compose $* api=${IMAGE_DIGEST_API:-} web=${IMAGE_DIGEST_WEB:-}" >>"$DOCKER_LOG"
     echo "api=${CRE_REV_API:-} worker=${CRE_REV_WORKER:-} db=${CRE_REV_DB:-} rustfs=${CRE_REV_RUSTFS:-}" >"$DOCKER_LOG.rev"
     ;;
@@ -196,6 +198,11 @@ rm -f "$work/digests"
 ds_run "BACKUP_ENABLED=false
 IMAGE_TAG=latest" -- up -d
 check "dev exit 0" [ "$code" = 0 ]
+# keys runs on its own before up, so its subpaths exist when Docker creates
+# the other containers.
+keys_line=$(grep -n 'run --rm keys' "$work/docker.log" | tail -1 | cut -d: -f1)
+up_line=$(grep -n ' up -d' "$work/docker.log" | tail -1 | cut -d: -f1)
+check "up runs keys first" [ -n "$keys_line" ] && [ -n "$up_line" ] && [ "$keys_line" -lt "$up_line" ]
 
 # A rotated secret changes the hash label of the services that use it, and
 # only theirs, so `up -d` recreates them (compose ignores secret contents).
