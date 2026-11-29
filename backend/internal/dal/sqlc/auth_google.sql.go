@@ -148,6 +148,21 @@ func (q *Queries) GetAccountForGoogleByID(ctx context.Context, id uuid.UUID) (Ge
 	return i, err
 }
 
+const getAccountPasswordHash = `-- name: GetAccountPasswordHash :one
+SELECT password_hash
+FROM account
+WHERE id = $1 AND status = 'active'
+`
+
+// Re-authentication before linking or unlinking Google (ASVS V7.5.1): the
+// hash of an active account, NULL when it has no password.
+func (q *Queries) GetAccountPasswordHash(ctx context.Context, id uuid.UUID) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, getAccountPasswordHash, id)
+	var password_hash pgtype.Text
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
 const linkGoogleSub = `-- name: LinkGoogleSub :execrows
 UPDATE account
 SET google_sub = $2, updated_at = now()

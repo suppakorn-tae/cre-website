@@ -129,7 +129,18 @@
       (intent `link`) and the callback result `linked` or `already_linked`.
       409 `password_required` when the account has no password, because one
       sign-in method must remain (UC-04 1f). 409 `google_not_linked` when no
-      Google account is linked.
+      Google account is linked. Re-authentication (ASVS V7.5.1): the body
+      carries `current_password`; 422 `current_password_incorrect` when wrong
+      (same limit as `changePassword`). Like a password change, it ends every
+      other session.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/auth.yaml#/UnlinkGoogleRequest
+          example:
+            current_password: รหัสผ่านทดสอบ-2569
     responses:
       '200':
         description: The updated account.
@@ -143,3 +154,7 @@
         $ref: ../schemas/common.yaml#/responses/Forbidden
       '409':
         $ref: ../schemas/common.yaml#/responses/Conflict
+      '422':
+        $ref: ../schemas/common.yaml#/responses/ValidationFailed
+      '429':
+        $ref: ../schemas/common.yaml#/responses/TooManyRequests

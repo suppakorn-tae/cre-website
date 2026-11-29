@@ -78,10 +78,13 @@ export function classifyDeleteFailure(error: Shape): DeleteFailure {
   return 'other';
 }
 
-export type UnlinkFailure = 'passwordRequired' | 'rate_limited' | 'other';
+export type UnlinkFailure = 'passwordRequired' | 'passwordIncorrect' | 'rate_limited' | 'other';
 
+/** Maps a failed unlink, or a failed link start (both ask for the password). */
 export function classifyUnlinkFailure(error: Shape): UnlinkFailure {
   if (error.status === 429) return 'rate_limited';
+  if (error.status === 422 && error.fields['/current_password'] === 'current_password_incorrect')
+    return 'passwordIncorrect';
   if (error.status === 409 && error.code === 'password_required') return 'passwordRequired';
   return 'other';
 }

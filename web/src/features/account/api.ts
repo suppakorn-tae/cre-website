@@ -41,9 +41,12 @@ export function createAccountApi(client: Client<paths>, prepare: () => Promise<v
       await prepare();
       unwrap(await client.PUT('/account/password', { body }));
     },
-    async unlinkGoogle(): Promise<Account> {
+    /** Re-authenticates with the current password (ASVS V7.5.1). */
+    async unlinkGoogle(currentPassword: string): Promise<Account> {
       await prepare();
-      return unwrap(await client.DELETE('/account/google'));
+      return unwrap(
+        await client.DELETE('/account/google', { body: { current_password: currentPassword } }),
+      );
     },
     /** Pass the password, or nothing after a Google re-authentication. */
     async deleteAccount(currentPassword?: string): Promise<void> {
@@ -54,11 +57,15 @@ export function createAccountApi(client: Client<paths>, prepare: () => Promise<v
         }),
       );
     },
-    /** Returns the Google URL to navigate to; the callback comes back with `?result=`. */
-    async startGoogle(intent: 'link' | 'reauth'): Promise<string> {
+    /**
+     * Returns the Google URL to navigate to; the callback comes back with `?result=`.
+     * A link carries the current password, checked before the URL is made.
+     */
+    async startGoogle(intent: 'link' | 'reauth', currentPassword?: string): Promise<string> {
       await prepare();
-      return unwrap(await client.POST('/auth/google/start', { body: { intent } }))
-        .authorization_url;
+      const body =
+        currentPassword === undefined ? { intent } : { intent, current_password: currentPassword };
+      return unwrap(await client.POST('/auth/google/start', { body })).authorization_url;
     },
   };
 }

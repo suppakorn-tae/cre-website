@@ -79,7 +79,10 @@ export interface paths {
          *     (intent `link`) and the callback result `linked` or `already_linked`.
          *     409 `password_required` when the account has no password, because one
          *     sign-in method must remain (UC-04 1f). 409 `google_not_linked` when no
-         *     Google account is linked.
+         *     Google account is linked. Re-authentication (ASVS V7.5.1): the body
+         *     carries `current_password`; 422 `current_password_incorrect` when wrong
+         *     (same limit as `changePassword`). Like a password change, it ends every
+         *     other session.
          */
         delete: operations["unlinkGoogle"];
         options?: never;
@@ -698,7 +701,9 @@ export interface paths {
          *     need a session (401 otherwise); `login` and `signup` are public, so
          *     this operation accepts both with or without a session. `link` is
          *     rejected with 409 `google_already_linked` if the account already has a
-         *     Google id.
+         *     Google id. `link` also needs `current_password` (ASVS V7.5.1): a wrong
+         *     one gives 422 `current_password_incorrect` and no URL, and the limit is
+         *     the one of `changePassword`.
          */
         post: operations["startGoogleAuth"];
         delete?: never;
@@ -1608,6 +1613,14 @@ export interface components {
         GoogleIntent: "login" | "signup" | "link" | "reauth";
         GoogleStartRequest: {
             intent: components["schemas"]["GoogleIntent"];
+            /**
+             * Format: password
+             * @description Re-authentication (ASVS V7.5.1). Required for intent `link` on an
+             *     account that has a password. Checked before the Google URL is made,
+             *     never stored; a short-lived proof is kept in the server-side OAuth
+             *     state. Ignored for the other intents.
+             */
+            current_password?: string;
         };
         GoogleStartResponse: {
             /**
@@ -1653,6 +1666,11 @@ export interface components {
             current_password: string;
             new_password: components["schemas"]["Password"];
             new_password_confirmation: components["schemas"]["Password"];
+        };
+        /** @description Re-authentication before unlinking Google (ASVS V7.5.1). */
+        UnlinkGoogleRequest: {
+            /** Format: password */
+            current_password: string;
         };
         /**
          * @description Re-authentication (UC-04 1a). Accounts with a password send
@@ -2389,7 +2407,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "current_password": "รหัสผ่านทดสอบ-2569"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UnlinkGoogleRequest"];
+            };
+        };
         responses: {
             /** @description The updated account. */
             200: {
@@ -2403,6 +2430,8 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     adminGetAdvice: {

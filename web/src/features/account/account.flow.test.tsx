@@ -11,7 +11,7 @@ import ui from '../../../messages/th/ui.json';
 import { authHandlers, mockAccount } from '@/mocks/auth';
 import type { paths } from '@/lib/api/generated/schema';
 
-import { classifyDeleteFailure, classifyPasswordFailure } from './account';
+import { classifyDeleteFailure, classifyPasswordFailure, classifyUnlinkFailure } from './account';
 import { AuthApiError, createAccountApi } from './api';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
@@ -90,8 +90,38 @@ describe('account api against the MSW mocks', () => {
     expect(classifyDeleteFailure(error)).toBe('reauthRequired');
   });
 
-  it('starts Google for link and reauth', async () => {
-    expect(await api.startGoogle('link')).toContain('accounts.google.com');
+  it('starts Google for reauth without a password', async () => {
+    expect(await api.startGoogle('reauth')).toContain('accounts.google.com');
+  });
+
+  it('sends the current password to link and to unlink Google (ASVS V7.5.1)', async () => {
+    const bodies: unknown[] = [];
+    const { http, HttpResponse } = await import('msw');
+    server.use(
+      http.post('*/api/v1/auth/google/start', async ({ request }) => {
+        bodies.push(await request.clone().json());
+        return HttpResponse.json({
+          authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth',
+        });
+      }),
+      http.delete('*/api/v1/account/google', async ({ request }) => {
+        bodies.push(await request.clone().json());
+        return HttpResponse.json({}, { status: 200 });
+      }),
+    );
+    expect(await api.startGoogle('link', 'รหัสผ่านทดสอบ-2569')).toContain('accounts.google.com');
+    await api.unlinkGoogle('รหัสผ่านทดสอบ-2569');
+    expect(bodies).toEqual([
+      { intent: 'link', current_password: 'รหัสผ่านทดสอบ-2569' },
+      { current_password: 'รหัสผ่านทดสอบ-2569' },
+    ]);
+  });
+
+  it('keeps the field code of a wrong password on link and unlink', async () => {
+    const wrong = await api.startGoogle('link', 'ผิด').catch((e) => e);
+    expect(classifyUnlinkFailure(wrong)).toBe('passwordIncorrect');
+    const wrongUnlink = await api.unlinkGoogle('ผิด').catch((e) => e);
+    expect(classifyUnlinkFailure(wrongUnlink)).toBe('passwordIncorrect');
   });
 });
 

@@ -67,6 +67,14 @@ func googleRoutes(r chi.Router, d app.Deps) {
 		svc:      svc.NewGoogle(idp, svc.GooglePGStore{DB: d.DB}, d.Valkey, d.Sessions),
 		sessions: d.Sessions, web: base, insecure: d.Config.Insecure(),
 	}
+	if d.RateLimit != nil {
+		// Password guesses before a link share the limit of a password
+		// change (same name, same account key).
+		h.pwLimit = d.RateLimit("RL_ACCOUNT_PASSWORD", 10, 15*time.Minute, func(r *http.Request) string {
+			acct, _ := h.sessionAccount(r)
+			return acct
+		})
+	}
 	h.mount(r, limit)
 }
 
@@ -87,6 +95,19 @@ type googleHandler struct {
 	sessions *session.Service
 	web      string // PUBLIC_BASE_URL
 	insecure bool
+	pwLimit  app.Middleware // the account-keyed password limit; nil in tests
+}
+
+// reauthAudit records the password check before a link or unlink as a
+// structured log event (ASVS V7.5.1, V16.3.1). The audit_log table is for
+// admin actions only, so this goes to the log. It never carries the password.
+func reauthAudit(r *http.Request, event, accountID string, ok bool) {
+	outcome := "failure"
+	if ok {
+		outcome = "success"
+	}
+	slog.InfoContext(r.Context(), "security event", "audit", true, "event", event,
+		"outcome", outcome, "account_id", accountID)
 }
 
 func (h *googleHandler) mount(r chi.Router, limit app.Middleware) {
@@ -153,16 +174,33 @@ func (h *googleHandler) start(w http.ResponseWriter, r *http.Request) {
 		loginInvalid(w, r, loginFieldErr{"/intent", "invalid_intent"})
 		return
 	}
+	if req.Intent == api.Link && h.pwLimit != nil {
+		h.pwLimit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.startFlow(w, r, req) })).ServeHTTP(w, r)
+		return
+	}
+	h.startFlow(w, r, req)
+}
+
+func (h *googleHandler) startFlow(w http.ResponseWriter, r *http.Request, req api.GoogleStartRequest) {
 	acct, err := h.sessionAccount(r)
 	var authURL, state string
 	switch {
 	case err != nil:
 	case req.Intent == api.Link || req.Intent == api.Reauth:
-		authURL, state, err = h.svc.StartForAccount(r.Context(), string(req.Intent), acct)
+		pw := ""
+		if req.CurrentPassword != nil {
+			pw = *req.CurrentPassword
+		}
+		authURL, state, err = h.svc.StartForAccount(r.Context(), string(req.Intent), acct, pw)
+		if req.Intent == api.Link && (err == nil || errors.Is(err, svc.ErrCurrentPasswordIncorrect)) {
+			reauthAudit(r, "google_link_reauth", acct, err == nil)
+		}
 	default:
 		authURL, state, err = h.svc.Start(r.Context(), string(req.Intent))
 	}
 	switch {
+	case errors.Is(err, svc.ErrCurrentPasswordIncorrect):
+		loginInvalid(w, r, loginFieldErr{"/current_password", "current_password_incorrect"})
 	case errors.Is(err, svc.ErrSessionRequired):
 		middleware.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "session required")
 	case errors.Is(err, svc.ErrGoogleAlreadyLinked):
@@ -277,8 +315,18 @@ func unlinkGoogle(g *svc.Google, sessions *session.Service) http.HandlerFunc {
 			middleware.WriteError(w, r, http.StatusUnauthorized, "unauthenticated", "session required")
 			return
 		}
-		err := g.Unlink(r.Context(), p.AccountID)
+		var req api.UnlinkGoogleRequest
+		if !loginDecode(w, r, &req) {
+			return
+		}
+		err := g.Unlink(r.Context(), p.AccountID, req.CurrentPassword)
+		if err == nil || errors.Is(err, svc.ErrCurrentPasswordIncorrect) {
+			reauthAudit(r, "google_unlink_reauth", p.AccountID, err == nil)
+		}
 		switch {
+		case errors.Is(err, svc.ErrCurrentPasswordIncorrect):
+			loginInvalid(w, r, loginFieldErr{"/current_password", "current_password_incorrect"})
+			return
 		case errors.Is(err, svc.ErrPasswordRequired):
 			middleware.WriteError(w, r, http.StatusConflict, "password_required", "set a password before unlinking Google")
 			return
