@@ -10,11 +10,11 @@ The rules ASVS asks us to write down are in [`policies.md`](policies.md). The To
 
 | Status | Rows |
 | --- | ---: |
-| Pass | 124 |
-| &nbsp;&nbsp;of which Pass (code and test) | 102 |
+| Pass | 123 |
+| &nbsp;&nbsp;of which Pass (code and test) | 101 |
 | &nbsp;&nbsp;of which Pass (absence) | 8 |
 | &nbsp;&nbsp;of which Pass (review) | 14 |
-| Fail | 7 |
+| Fail | 8 |
 | N/A | 52 |
 | **Total** | **183** |
 
@@ -25,6 +25,7 @@ Each one needs a product or infra decision, so it is not fixed here. Each has a 
 | ID | What is missing | Why it is not fixed here |
 | --- | --- | --- |
 | V6.3.3 | No second factor | Accepted risk, decided by the product owner 29 Nov 2026 (NFR-02 asks for none) |
+| V7.5.2 | No screen to list and sign out devices yet | The api side is done ([#343][pr343]); the devices page is the next PR in the stack and flips this row |
 | V12.3.1 | Plain text between containers on the private network | Internal TLS changes `compose.yaml` (not editable from a feature branch) |
 | V12.3.3 | Plain HTTP between internal web services | As V12.3.1 |
 | V13.2.1 | Valkey and Gotenberg take no authentication; static service passwords | Infra: `compose.yaml` and the deploy runbook |
@@ -48,8 +49,7 @@ Each fix is its own PR, with a comment on IO-287.
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
 | V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
-| V7.3.1 | Idle timeout: 30 minutes, or 7 days with "keep me logged in" (`SESSION_IDLE_TIMEOUT`, `REMEMBER_IDLE_TIMEOUT`) | [#334][pr334], [#335][pr335] |
-| V7.5.2 | A devices page lists every signed-in device and signs out one or all others, with an audit row | [#334][pr334], [#335][pr335] |
+| V7.3.1 | Idle timeout: 30 minutes, or 7 days with "keep me logged in" (`SESSION_IDLE_TIMEOUT`, `REMEMBER_IDLE_TIMEOUT`) | [#343][pr343] |
 | V2.1.3, V6.1.3, V7.1.x, V11.1.x, V13.1.1, V14.1.x, V15.1.3, V16.1.1 | Sign-in and sessions, business limits, costly functions, data classification, keys, log inventory and communication written down in [`policies.md`](policies.md) | this change |
 
 New tests in this change: [`asvs_l2_test.go`][l2-test] (sessions end on password change, re-authentication for sensitive actions, no lockout, long passwords, no secrets or personal data in logs, download headers and access, mass assignment) and `TestUseDoesNotExtendTheSession` in [session_test.go][session-test] (absolute lifetime).
@@ -151,7 +151,7 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | V6.2.10 | Passwords stay valid until compromised or changed; no periodic rotation | Pass (absence) | Nothing expires a password. Check: `grep -rniE "password_(expires\|changed_at)\|must_change" backend/migrations backend/internal` finds nothing. |
 | V6.2.11 | The context-specific word list is used to block easy passwords | Pass | Sign-up, reset and change refuse a password containing a listed word (`TestContextWordsAreRefused` in [common_passwords_test.go][common-test]). Added in [#313][pr313]. |
 | V6.2.12 | New passwords are checked against a set of breached passwords | Pass | The embedded list is the top of the NCSC 100k list, which comes from the Have I Been Pwned breach corpus ([common_passwords.go][common]); sign-up, reset and change refuse a match (L1 V6.2.4 tests). The app makes no online breach lookup. |
-| V6.3.3 | Multi-factor authentication, or a documented reason and mitigations | Fail | No second factor. Accepted risk, decided by the product owner 29 Nov 2026. NFR-02 asks for none, and adding one (TOTP or passkeys) would need its own UI and recovery flow. Mitigations in place: rate limits, breached and context word lists, Argon2id, sessions ended on every credential change, a 30-minute idle timeout and the devices page (V7.3.1, V7.5.2). Comment on IO-287. |
+| V6.3.3 | Multi-factor authentication, or a documented reason and mitigations | Fail | No second factor. Accepted risk, decided by the product owner 29 Nov 2026. NFR-02 asks for none, and adding one (TOTP or passkeys) would need its own UI and recovery flow. Mitigations in place: rate limits, breached and context word lists, Argon2id, sessions ended on every credential change and a 30-minute idle timeout (V7.3.1). Comment on IO-287. |
 | V6.3.4 | There are no undocumented authentication pathways | Pass | The four pathways are listed in [policies.md, Ways to sign in][policies-signin]; `TestRouteInventory` in [coverage_test.go][sectest-cov] fails for any route outside the contract or the security tests. |
 | V6.4.3 | Password reset does not bypass MFA | N/A | No MFA (V6.3.3). |
 | V6.4.4 | A lost MFA factor needs identity proofing like enrolment | N/A | No MFA. |
@@ -173,15 +173,15 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | ID | Requirement (paraphrase) | Status | Evidence |
 | --- | --- | --- | --- |
 | V7.1.1 | Inactivity and absolute timeouts are documented, with any deviation from NIST SP 800-63B | Pass | [policies.md, Session lifetime][policies-session] (added in this change). |
-| V7.1.2 | The number of parallel sessions and what happens at the limit are documented | Pass | [policies.md, Session lifetime][policies-session]: no limit, one token per sign-in. |
+| V7.1.2 | The number of parallel sessions and what happens at the limit are documented | Pass | [policies.md, Session lifetime][policies-session]: at most 20 per account (the oldest is signed out by a new sign-in), one token per sign-in. `TestOldestSessionEndsPastTheDeviceLimit` in [registry_safety_test.go][registry-safety-test]. |
 | V7.1.3 | Federated session lifetimes and termination are documented | Pass | [policies.md, Session lifetime][policies-session]: Google is used only at sign-in; the sessions are independent. |
-| V7.3.1 | An inactivity timeout forces re-authentication | Pass | Fixed in [#334][pr334]: a session not used for 30 minutes (7 days with "keep me logged in") gets 401, and the web app sends the user to log in with a notice ([#335][pr335]). `TestIdleSessionEnds`, `TestRememberedSessionHasLongerIdle`, `TestUseExtendsIdleNotLifetime` and `TestTouchWritesAtMostOncePerMinute` in [registry_test.go][registry-test]; `TestSessionIdleTimeoutEndsSession` (real Valkey expiry) in [sessions_integration_test.go][sessions-int]; the range check in `TestLoadAPIRejectsBadIdleTimeout` ([config_test.go][config-test]). [policies.md, Session lifetime][policies-session]. |
+| V7.3.1 | An inactivity timeout forces re-authentication | Pass | Fixed in [#343][pr343]: a session not used for 30 minutes (7 days with "keep me logged in") gets 401 from the api. `TestIdleSessionEnds`, `TestRememberedSessionHasLongerIdle`, `TestUseExtendsIdleNotLifetime` and `TestTouchWritesAtMostOncePerMinute` in [registry_test.go][registry-test]; `TestAuthenticateFailsClosedWhenTheRegistryIsDown` in [registry_safety_test.go][registry-safety-test]; `TestSessionIdleTimeoutEndsSession` (real Valkey expiry) in [sessions_integration_test.go][sessions-int]; the range check in `TestLoadAPIRejectsBadIdleTimeout` ([config_test.go][config-test]). [policies.md, Session lifetime][policies-session]. The notice on the log in page comes with the devices page (next PR). |
 | V7.3.2 | An absolute maximum lifetime forces re-authentication | Pass | 12 hours, or 30 days with "keep me logged in"; using the session never extends it (`TestUseDoesNotExtendTheSession` and `TestExpiryAndLifetimes` in [session_test.go][session-test]). |
 | V7.4.3 | After a factor changes, other sessions can be (or are) ended | Pass | Password change and reset end every other session (`TestPasswordChangeEndsEveryOtherSession` in [asvs_l2_test.go][l2-test]; `TestPasswordResetEndsOtherSessions`). Linking or unlinking Google did not: fixed in [#318][pr318] (`TestGoogleLinkAndUnlinkEndOtherSessions` in [google_test.go][google-h-test]). |
 | V7.4.4 | Every signed-in page has an easy, visible log out | Pass | The account menu in [AppShell.tsx][appshell] has log out, and both signed-in layouts (`(app)` and `(admin)`) use the shell; "log in, then log out" in [login.spec.ts][login-spec]. |
 | V7.4.5 | Admins can end the sessions of one user or of all users | Pass | One user: deactivate (`TestDeactivateEndsSessionAndReactivate` in [users_integration_test.go][admin-users-test]; `TestDeactivatedAccountSessionIsRefused` in [security_test.go][sectest]). All users: replace `SESSION_SECRET`, as documented in [policies.md, Session lifetime][policies-session]. |
 | V7.5.1 | Changing anything that affects authentication needs full re-authentication | Pass | Password change, account deletion, and now linking and unlinking Google need the current password or a fresh Google sign-in. Password change and deletion: `TestSensitiveActionsNeedTheCurrentPassword` in [asvs_l2_test.go][l2-test]. Unlink: the same test (wrong or missing password gives 422 `current_password_incorrect`, the Google id stays, the session stays), `TestGoogleUnlinkNeedsPassword` and `TestUnlinkGoogleNeedsPassword`. Link: the password is checked before the Google URL exists (`TestGoogleLinkNeedsPassword` in [google_test.go][google-h-test]), the OAuth state keeps a proof flag and never the password (`TestGoogleLinkStateKeepsProofNotPassword`), and a state without the proof cannot link (`TestGoogleLinkNeedsProof`). The check is the constant-time Argon2id one of a password change and shares its per-account limit `RL_ACCOUNT_PASSWORD` (`TestRateLimitsPerAccount`). Each check is logged as a `security event` line with the account id and the outcome, never the password. |
-| V7.5.2 | Users can see their active sessions and end any of them | Pass | Fixed in [#334][pr334] and [#335][pr335]: the session registry lists each signed-in device, and `DELETE /account/sessions/{id}` or `/others` ends one or all others at once, with an audit row. Only the caller's own sessions are found. `TestEndOneSession`, `TestEndOthersKeepsThisDevice` in [registry_test.go][registry-test]; `TestSessionsListAndEnd`, `TestSessionsEndOthers` (contract, CSRF, other account 404, audit) in [sessions_integration_test.go][sessions-int]; the page in `sessions.spec.ts` (mock and compose e2e). |
+| V7.5.2 | Users can see their active sessions and end any of them | Fail | The api side is done in [#343][pr343]: the session registry lists each signed-in device, and `DELETE /account/sessions/{id}` or `/others` ends one or all others at once, with an audit row. Only the caller's own sessions are found. `TestEndOneSession`, `TestEndOthersKeepsThisDevice` in [registry_test.go][registry-test]; `TestSessionsListAndEnd`, `TestSessionsEndOthers` (contract, CSRF, other account 404, audit) in [sessions_integration_test.go][sessions-int]. There is no screen for it yet: the devices page is the next PR, and this row passes with it. Comment on IO-287. |
 | V7.6.1 | RP and IdP session lifetimes and termination behave as documented | Pass | Documented in [policies.md, Session lifetime][policies-session]; account deletion needs a Google sign-in from the last 5 minutes (`TestGoogleReauthSetsAccountKey` in [google_test.go][google-h-test]). |
 | V7.6.2 | A session is created only with the user's consent or action | Pass | A Google sign-in starts only from a button (`POST /auth/google/start`), and the callback needs the single-use `state` bound to this browser (`TestGoogleCallbackRejects`, `TestGoogleStateReplayedOrExpired` in [google_test.go][google-h-test]). Password and code sign-ins are explicit form posts. |
 
@@ -373,6 +373,7 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [session]: ../../backend/internal/service/session/session.go
 [session-test]: ../../backend/internal/service/session/session_test.go
 [registry-test]: ../../backend/internal/service/session/registry_test.go
+[registry-safety-test]: ../../backend/internal/service/session/registry_safety_test.go
 [sessions-int]: ../../backend/internal/http/handler/account/sessions_integration_test.go
 [mw-session]: ../../backend/internal/http/middleware/session.go
 [csrf]: ../../backend/internal/http/middleware/csrf.go
@@ -441,5 +442,4 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
 [pr327]: https://github.com/suppakorn-tae/cre-website/pull/327
-[pr334]: https://github.com/suppakorn-tae/cre-website/pull/334
-[pr335]: https://github.com/suppakorn-tae/cre-website/pull/335
+[pr343]: https://github.com/suppakorn-tae/cre-website/pull/343
