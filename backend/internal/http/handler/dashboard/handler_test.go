@@ -104,6 +104,9 @@ func (noCache) SetNX(context.Context, string, []byte, time.Duration) (bool, erro
 	return false, nil
 }
 
+// testMaxProjects stands in for MAX_PROJECTS_PER_USER.
+const testMaxProjects = 7
+
 // get calls GET path as accountID ("" for no session) and checks the response
 // against the OpenAPI contract.
 func get(t *testing.T, f *fakeReader, accountID, path string) *http.Response {
@@ -117,7 +120,7 @@ func get(t *testing.T, f *fakeReader, accountID, path string) *http.Response {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	r.Route("/api/v1/dashboard", func(r chi.Router) { dashboard.Mount(r, f, middleware.Session(ss)) })
+	r.Route("/api/v1/dashboard", func(r chi.Router) { dashboard.Mount(r, f, middleware.Session(ss), testMaxProjects) })
 
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	if accountID != "" {
@@ -171,6 +174,23 @@ func TestProjectsPanelCarriesScoredCounts(t *testing.T) {
 		got := [2]any{body.Items[i]["latest_version_scored_count"], body.Items[i]["latest_version_indicator_total"]}
 		if got[0] != w[0] || got[1] != w[1] {
 			t.Fatalf("item %d scored/total = %v, want %v", i, got, w)
+		}
+	}
+}
+
+// The projects panel carries the per-user project limit, the figure GET /projects
+// returns, whatever the page or search (the contract check runs inside get).
+func TestProjectsPanelCarriesMaxProjects(t *testing.T) {
+	for _, q := range []string{"", "?page=2&page_size=5&q=pier"} {
+		resp := get(t, &fakeReader{}, owner.String(), "/api/v1/dashboard/panels/projects"+q)
+		var body struct {
+			MaxProjects int `json:"max_projects"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.MaxProjects != testMaxProjects {
+			t.Fatalf("%q: max_projects = %d, want %d", q, body.MaxProjects, testMaxProjects)
 		}
 	}
 }
