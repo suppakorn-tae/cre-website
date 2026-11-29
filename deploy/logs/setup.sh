@@ -61,9 +61,12 @@ restart() { [ "$dry" = 1 ] || systemctl restart "$1"; }
 case $cmd in
   journald)
     case $days in '' | *[!0-9]*) die "--retention-days must be a whole number" ;; esac
+    # 0 would mean "no time limit" to journald.
+    case $days in *[1-9]*) ;; *) die "--retention-days must be at least 1" ;; esac
     case $size in *[!0-9KMGT]* | '') die "--max-size must look like 2G or 500M" ;; esac
     out "$journald_conf" "# Written by deploy/logs/setup.sh. Container logs of the app (tag cre.*)
-# stay on disk, readable by root and the systemd-journal group only.
+# stay on disk, readable by root and the groups journald gives access to
+# (systemd-journal; also adm on Debian and Ubuntu, wheel on RHEL).
 [Journal]
 Storage=persistent
 Compress=yes
@@ -77,6 +80,10 @@ MaxRetentionSec=${days}day"
     case $host in *[!A-Za-z0-9.-]*) die "--host must be a host name or IPv4 address" ;; esac
     case $port in '' | *[!0-9]*) die "--port must be a number" ;; esac
     [ -n "$ca" ] || die "forward needs --ca, the CA certificate of the log host"
+    # The path goes into the rsyslog file inside quotes, and rsyslog reads a
+    # relative path from its own working directory: absolute, plain characters.
+    case $ca in /*) ;; *) die "--ca must be an absolute path" ;; esac
+    case $ca in *[!A-Za-z0-9._/+@:-]*) die "--ca may only contain letters, digits and . _ / + @ : -" ;; esac
     [ "$dry" = 1 ] || [ -s "$ca" ] || die "--ca $ca is missing or empty"
     out "$rsyslog_conf" "# Written by deploy/logs/setup.sh. Sends the app's container logs (journald
 # tag cre.*) to $host:$port over TLS, checking the log host's certificate and
@@ -93,6 +100,13 @@ if (\$!CONTAINER_TAG startswith \"cre.\") then {
          queue.spoolDirectory=\"$queue_dir\" queue.maxDiskSpace=\"1g\"
          queue.saveOnShutdown=\"on\" action.resumeRetryCount=\"-1\")
 }"
+    if [ "$dry" = 0 ]; then
+      # The disk queue lives here; rsyslog runs as syslog on Debian and Ubuntu
+      # and as root elsewhere. 0755 on /var/spool/rsyslog is the Debian default.
+      mkdir -p "$queue_dir"
+      if id syslog >/dev/null 2>&1; then chown syslog:syslog "$queue_dir"; fi
+      chmod 0750 "$queue_dir"
+    fi
     restart rsyslog
     ;;
 

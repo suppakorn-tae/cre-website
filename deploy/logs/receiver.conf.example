@@ -5,8 +5,15 @@
 #
 # Certificates: the log host needs a certificate for its name (the --host the
 # app host forwards to), signed by the CA file given to `setup.sh forward
-# --ca`. The app host sends no client certificate; limit who can connect with
-# the firewall (allow 6514/tcp from the app host's address only).
+# --ca`.
+#
+# WARNING: the app host sends no client certificate, so this file accepts any
+# client that can reach port 6514 (StreamDriver.AuthMode="anon"). Anyone who
+# gets through can write lines that look like app logs. Allow 6514/tcp from
+# the app host's address only (firewall), and never expose the port to a
+# wider network. To authenticate the app host as well, switch to
+# AuthMode="x509/name" with PermittedPeer, and give the app host a client
+# certificate; setup.sh does not do that yet.
 #
 # Keep the files readable by root only, and keep them for the retention the
 # team agreed (they hold client IP addresses, see docs/security/policies.md,
