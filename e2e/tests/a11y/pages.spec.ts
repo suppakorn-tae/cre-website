@@ -181,6 +181,7 @@ const ROUTES: Route[] = [
   },
   { name: 'risk plan of v2', path: `/projects/${PROJECT}/versions/${V2}/plan`, ready: /./ },
   { name: 'account', path: '/account', ready: 'วิธีเข้าสู่ระบบ' },
+  { name: 'devices', path: '/account/devices', ready: 'Chrome บน Windows' },
   {
     name: 'admin users',
     path: '/admin/users',
