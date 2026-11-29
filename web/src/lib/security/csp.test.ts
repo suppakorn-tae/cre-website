@@ -48,7 +48,7 @@ describe('content security policy (IO-264)', () => {
   it('blocks framing, plugins, base and foreign form targets', () => {
     expect(prod.get('frame-ancestors')).toEqual(["'none'"]);
     expect(prod.get('object-src')).toEqual(["'none'"]);
-    expect(prod.get('base-uri')).toEqual(["'self'"]);
+    expect(prod.get('base-uri')).toEqual(["'none'"]);
     expect(prod.get('form-action')).toEqual(["'self'"]);
   });
 

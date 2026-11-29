@@ -45,7 +45,8 @@ export function buildCsp({ nonce, mode }: CspOptions): string {
     // The MSW service worker in mock mode (dev only).
     ['worker-src', "'self'"],
     ['object-src', "'none'"],
-    ['base-uri', "'self'"],
+    // No <base> element is ever used, so none may change relative URLs.
+    ['base-uri', "'none'"],
     ['form-action', "'self'"],
     ['frame-ancestors', "'none'"],
   ];
