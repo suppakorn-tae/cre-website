@@ -94,7 +94,10 @@
       For accounts that have a password. 422 codes:
       `/current_password`: `current_password_incorrect` (UC-04 4a);
       `/new_password`: `password_too_short` (4b), `password_too_common` (on the
-      embedded list of common passwords, compared ignoring case);
+      embedded list of common passwords, compared ignoring case, or the
+      password contains a context-specific word: the product name or its short
+      forms, the domain, the project code name or the Thai tagline, compared
+      ignoring case and punctuation; see `docs/security/policies.md`);
       `/new_password_confirmation`: `password_mismatch`. An account without a
       password gets 409 `no_password`.
     requestBody:

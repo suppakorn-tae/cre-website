@@ -41,9 +41,10 @@ Each fix is its own PR, with a comment on IO-287.
 | ID | Fix | PR |
 | --- | --- | --- |
 | V3.4.3 | The page CSP has `base-uri 'none'` (was `'self'`) | [#312][pr312] |
-| V6.1.2, V6.2.11 | Passwords that contain the product name, domain or tagline are refused; the list is documented | [#313][pr313] |
+| V6.1.2, V6.2.11 | Passwords that contain the product name, domain or tagline are refused; the list is documented (the `password_too_common` text in `contracts/` now says so) | [#313][pr313] |
 | V6.5.2 | Sign-up and reset codes are stored with Argon2id (were salted SHA-256) | [#315][pr315] |
 | V7.4.3 | Linking or unlinking Google ends every other session | [#318][pr318] |
+| V6.3.8, V6.6.3 (no row changes) | A wrong reset code answers `otp_invalid` and takes the same time (one Argon2id hash, same 5-try lock) whether or not the e-mail has an account; `otp_expired` is gone from `POST /auth/password/reset`. Sign-up verify keeps `no_pending_signup`, because sign-up start already says `email_taken` and the web app needs the answer to restart | [#327][pr327] |
 | V15.3.2 | The Google and Gotenberg clients no longer follow redirects | [#319][pr319] |
 | V3.4.6, V4.1.2, V13.4.4, V14.3.2 | Caddy: `frame-ancestors` on every response, HTTPS redirect for pages only, no TRACE, `no-store` on the api | [#322][pr322] |
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
@@ -437,3 +438,4 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
+[pr327]: https://github.com/suppakorn-tae/cre-website/pull/327

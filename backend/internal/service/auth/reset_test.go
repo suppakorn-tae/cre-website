@@ -112,8 +112,8 @@ func TestResetSetsPasswordAndEndsSessions(t *testing.T) {
 		t.Error("new password not stored")
 	}
 	// The code is spent.
-	if err := e.s.Reset(ctx, "a@example.com", code, "another-pass-1", "another-pass-1"); !errors.Is(err, ErrResetOTPExpired) {
-		t.Errorf("reuse: %v, want expired", err)
+	if err := e.s.Reset(ctx, "a@example.com", code, "another-pass-1", "another-pass-1"); !errors.Is(err, ErrResetOTPInvalid) {
+		t.Errorf("reuse: %v, want invalid", err)
 	}
 }
 
@@ -121,8 +121,8 @@ func TestResetOTPFailures(t *testing.T) {
 	e := resetNewEnv(t)
 	ctx := context.Background()
 
-	if err := e.s.Reset(ctx, "nobody@example.com", "123456", "brand-new-pass", "brand-new-pass"); !errors.Is(err, ErrResetOTPExpired) {
-		t.Errorf("never issued: %v, want expired", err)
+	if err := e.s.Reset(ctx, "nobody@example.com", "123456", "brand-new-pass", "brand-new-pass"); !errors.Is(err, ErrResetOTPInvalid) {
+		t.Errorf("never issued: %v, want invalid", err)
 	}
 
 	code := e.code(t, "a@example.com")
@@ -210,7 +210,7 @@ func TestResetConcurrentSameCodeSucceedsOnce(t *testing.T) {
 		switch {
 		case err == nil:
 			ok++
-		case !errors.Is(err, ErrResetOTPExpired):
+		case !errors.Is(err, ErrResetOTPInvalid):
 			t.Errorf("unexpected error: %v", err)
 		}
 	}
@@ -320,5 +320,102 @@ func TestRequestCodeTimingSimilar(t *testing.T) {
 	}
 	if _, err := e.cache.Get(ctx, resetCodeKey("a@example.com")); err != nil {
 		t.Fatalf("code not stored after the async work: %v", err)
+	}
+}
+
+// A wrong code gets the same answer, and the same lock after five tries,
+// whether or not the e-mail has a code (so whether or not it has an account).
+func TestResetWrongCodeSameAnswerWithOrWithoutCode(t *testing.T) {
+	e := resetNewEnv(t)
+	ctx := context.Background()
+	wrong := "000000"
+	try := func(email string) error {
+		return e.s.Reset(ctx, email, wrong, "brand-new-pass", "brand-new-pass")
+	}
+	for _, email := range []string{"a@example.com", "nobody@example.com", "g@example.com"} {
+		if email == "a@example.com" {
+			if c := e.code(t, email); c == wrong {
+				wrong = "111111"
+			}
+		}
+		for i := 1; i <= 5; i++ {
+			if err := try(email); !errors.Is(err, ErrResetOTPInvalid) {
+				t.Fatalf("%s attempt %d: %v, want invalid", email, i, err)
+			}
+		}
+		// The lock holds for the whole window, also after the real code is
+		// dropped: tries 6, 7 and 8 all answer locked.
+		for i := 6; i <= 8; i++ {
+			if err := try(email); !errors.Is(err, ErrResetOTPLocked) {
+				t.Fatalf("%s attempt %d: %v, want locked", email, i, err)
+			}
+		}
+		// Asking for a new code starts a new count, for every e-mail.
+		_ = e.cache.Del(ctx, resetCooldownKey(email))
+		if _, err := e.s.RequestCode(ctx, email); err != nil {
+			t.Fatalf("%s request: %v", email, err)
+		}
+		if err := try(email); !errors.Is(err, ErrResetOTPInvalid) {
+			t.Fatalf("%s after a new code: %v, want invalid", email, err)
+		}
+	}
+}
+
+// A locked answer runs the same Argon2id hash as an invalid one, for a real
+// and an unknown e-mail.
+func TestResetLockedTimingSimilar(t *testing.T) {
+	e := resetNewEnv(t)
+	ctx := context.Background()
+	e.code(t, "a@example.com")
+	lock := func(email string) time.Duration {
+		for range 5 {
+			_ = e.s.Reset(ctx, email, "000000", "brand-new-pass", "brand-new-pass")
+		}
+		var total time.Duration
+		for range 3 {
+			start := time.Now()
+			if err := e.s.Reset(ctx, email, "000000", "brand-new-pass", "brand-new-pass"); !errors.Is(err, ErrResetOTPLocked) {
+				t.Fatalf("%s: %v, want locked", email, err)
+			}
+			total += time.Since(start)
+		}
+		return total / 3
+	}
+	known, unknown := lock("a@example.com"), lock("nobody@example.com")
+	lo, hi := min(known, unknown), max(known, unknown)
+	if hi > 3*lo+time.Millisecond {
+		t.Errorf("locked timing differs: known %v, unknown %v", known, unknown)
+	}
+	if lo < time.Millisecond {
+		t.Errorf("a locked answer took %v: the Argon2id hash did not run", lo)
+	}
+}
+
+// A wrong code takes about as long for an e-mail with no code as for one
+// with a code: both run one Argon2id hash.
+func TestResetWrongCodeTimingSimilar(t *testing.T) {
+	e := resetNewEnv(t)
+	ctx := context.Background()
+	e.code(t, "a@example.com")
+	avg := func(email string) time.Duration {
+		var total time.Duration
+		for i := range 4 {
+			_ = e.cache.Del(ctx, resetAttemptsKey(email))
+			start := time.Now()
+			err := e.s.Reset(ctx, email, "00000"+string(rune('0'+i)), "brand-new-pass", "brand-new-pass")
+			if !errors.Is(err, ErrResetOTPInvalid) {
+				t.Fatalf("%s: %v, want invalid", email, err)
+			}
+			total += time.Since(start)
+		}
+		return total / 4
+	}
+	with, without := avg("a@example.com"), avg("nobody@example.com")
+	lo, hi := min(with, without), max(with, without)
+	if hi > 3*lo+time.Millisecond {
+		t.Errorf("timing differs: with a code %v, without %v", with, without)
+	}
+	if lo < time.Millisecond {
+		t.Errorf("a wrong code took %v: the Argon2id hash did not run", lo)
 	}
 }

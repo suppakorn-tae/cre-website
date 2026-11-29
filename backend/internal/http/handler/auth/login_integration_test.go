@@ -310,6 +310,13 @@ func TestPasswordResetEndsOtherSessions(t *testing.T) {
 	if w := e.do(t, "POST", "/password/reset", "", bad); w.Code != 422 || !strings.Contains(w.Body.String(), "otp_invalid") {
 		t.Errorf("wrong otp: %d %s", w.Code, w.Body)
 	}
+	// An e-mail with no code gets the same answer, so the reply does not
+	// show which e-mails have an account.
+	nobody := bad
+	nobody.Email = "nobody@example.com"
+	if w := e.do(t, "POST", "/password/reset", "", nobody); w.Code != 422 || !strings.Contains(w.Body.String(), "otp_invalid") || strings.Contains(w.Body.String(), "otp_expired") {
+		t.Errorf("wrong otp, no code: %d %s", w.Code, w.Body)
+	}
 	if w := e.do(t, "POST", "/password/reset", "", req); w.Code != 204 || len(w.Result().Cookies()) != 0 {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}

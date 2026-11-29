@@ -51,7 +51,10 @@ export interface paths {
          * @description For accounts that have a password. 422 codes:
          *     `/current_password`: `current_password_incorrect` (UC-04 4a);
          *     `/new_password`: `password_too_short` (4b), `password_too_common` (on the
-         *     embedded list of common passwords, compared ignoring case);
+         *     embedded list of common passwords, compared ignoring case, or the
+         *     password contains a context-specific word: the product name or its short
+         *     forms, the domain, the project code name or the Thai tagline, compared
+         *     ignoring case and punctuation; see `docs/security/policies.md`);
          *     `/new_password_confirmation`: `password_mismatch`. An account without a
          *     password gets 409 `no_password`.
          */
@@ -514,7 +517,10 @@ export interface paths {
          *     e-mails a 6-digit OTP. Nothing is written to Postgres until the OTP is
          *     verified. Validation (422) codes: `invalid_email`, `password_too_short`,
          *     `password_too_common` (on `/password`: in the embedded list of common
-         *     passwords (8 or more characters), compared ignoring case),
+         *     passwords (8 or more characters), compared ignoring case, and also when
+         *     the password contains a context-specific word: the product name or its
+         *     short forms, the domain, the project code name or the Thai tagline,
+         *     compared ignoring case and punctuation; see `docs/security/policies.md`),
          *     `password_mismatch` (on `/password_confirmation`),
          *     `retention_not_accepted`, `terms_not_accepted`. A second start for the
          *     same e-mail inside the 60 s cool-down returns 429 `otp_resend_cooldown`.
@@ -674,8 +680,11 @@ export interface paths {
          * Verify the OTP and set a new password (UC-02 1e, 1f)
          * @description On success stores the new hash and ends every session of the account.
          *     The client then returns to log in; no cookie is set. 422 codes:
-         *     `/otp`: `otp_invalid`, `otp_expired`, `otp_locked` (password
-         *     unchanged, UC-02 1g); `/new_password`: `password_too_short`, `password_too_common`;
+         *     `/otp`: `otp_invalid` (wrong, expired, spent or never issued code, or an
+         *     e-mail with no account: one answer and the same response time, so it does
+         *     not show which e-mails are registered), `otp_locked` (password
+         *     unchanged, UC-02 1g); `/new_password`: `password_too_short`, `password_too_common` (common
+         *     password, or one that contains a context-specific word, as at sign-up);
          *     `/new_password_confirmation`: `password_mismatch`.
          */
         post: operations["resetPassword"];
