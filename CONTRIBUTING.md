@@ -56,7 +56,7 @@ GitHub must show which teammate is responsible for each commit and PR, not a gen
 
 ## Required checks
 
-Require exactly these five status checks on `main` (the branch protection of `main` lists the same five):
+Require exactly these six status checks on `main` (the branch protection of `main` lists the same six). Branch protection also requires one approving review (see [Merge rules](#merge-rules)):
 
 | Check | Workflow | What it does |
 | --- | --- | --- |
@@ -65,10 +65,11 @@ Require exactly these five status checks on `main` (the branch protection of `ma
 | `commitlint` | `pr-lint.yml` | commitlint on every commit in the PR |
 | `e2e-mock` | `ci-e2e.yml` | Playwright in mock mode with the axe gate. Runs when `web/**`, `e2e/**`, `contracts/**` or the workflow changed; skipped otherwise, which counts as passed |
 | `e2e` | `ci-e2e.yml` | Playwright against the full compose stack. Runs when `e2e/**`, `compose.test.yaml` or the workflow changed; skipped otherwise, which counts as passed |
+| `zap` | `ci-e2e.yml` | OWASP ZAP passive scans against the full compose stack; fails on a medium or high alert. Runs when the Caddyfiles, `web/src/proxy.ts`, the api middleware, `e2e/zap/**` or the workflow changed; skipped otherwise, which counts as passed |
 
-The `zap` and `govulncheck` jobs in `ci-e2e.yml` are not required checks. `zap` runs nightly and on pull requests that change the Caddyfiles, `web/src/proxy.ts`, the api middleware or `e2e/zap/**`, and fails on a medium or high alert: read its result before merging such a PR. `govulncheck` there is the nightly scan; pull requests get it from the required `backend` job.
+The `govulncheck` job in `ci-e2e.yml` is not a required check: it is the nightly scan, and pull requests get the same scan from the required `backend` job. `zap` also runs nightly.
 
-Path filtering is done per job inside `ci.yml` and `ci-e2e.yml` (job `changes`, using `dorny/paths-filter`), never with workflow-level `paths:`, so these five names always report. Do not mark the area jobs as required: when skipped they would stay Pending.
+Path filtering is done per job inside `ci.yml` and `ci-e2e.yml` (job `changes`, using `dorny/paths-filter`), never with workflow-level `paths:`, so these six names always report. Do not mark the area jobs as required: when skipped they would stay Pending.
 
 Area jobs behind `ci-ok`:
 
@@ -93,7 +94,7 @@ Toolchain versions come from the repo: `backend/go.mod`, `.nvmrc` and `packageMa
 ## Merge rules
 
 - CI green and PR title check passing.
-- One approving review. Who reviews depends on what the PR touches:
+- One approving review. Branch protection on `main` enforces it: a PR without an approval cannot merge. Who reviews depends on what the PR touches:
   - **Most PRs:** a reviewer agent that did not write the code. It runs the review checklist in the Linear agent guide, posts its verdict as a PR comment, and squash-merges when CI is green and the verdict is APPROVE.
   - **Human review required (Tae):** PRs labelled `hotspot` or `needs-decision`, and any PR that changes `contracts/`, `backend/migrations/`, `backend/internal/http/router.go`, `deploy/` or `.github/workflows/`. A reviewer agent may still review these, but only a human merges them.
 - Branch up to date with main.
