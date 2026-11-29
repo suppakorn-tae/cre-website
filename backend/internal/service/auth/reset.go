@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -98,8 +99,10 @@ func resetUsedKey(email, nonce string) string {
 	return "otp:reset:used:" + email + ":" + nonce
 }
 
-func resetAttemptsKey(email, nonce string) string {
-	return "otp:reset:att:" + email + ":" + nonce
+// resetAttemptsKey counts wrong tries per e-mail, with no nonce, so a real
+// account, an unknown e-mail and a Google-only account lock the same way.
+func resetAttemptsKey(email string) string {
+	return "otp:reset:att:" + email
 }
 
 // RequestCode starts a reset. The answer is the same whether or not the
@@ -117,6 +120,10 @@ func (s *ResetService) RequestCode(ctx context.Context, email string) (ResetChal
 	}
 	if !fresh {
 		return ch, ErrResetCooldown
+	}
+	// A new code starts a new count of tries, for every e-mail alike.
+	if err := s.cache.Del(ctx, resetAttemptsKey(email)); err != nil {
+		return ch, fmt.Errorf("auth: reset attempts: %w", err)
 	}
 	acc, err := s.store.ByEmail(ctx, email)
 	eligible := err == nil && acc.Status == loginStatusActive && acc.PasswordHash != ""
@@ -195,28 +202,20 @@ func ResetValidatePassword(newPassword, confirmation string) error {
 	return nil
 }
 
-// rejectWithoutCode answers a reset for an e-mail that has no stored code
-// (no account, a Google-only account, or a code that expired). It does the
-// same work as a wrong code: one Argon2id hash and one attempt count, so the
-// answer, the time and the lock after resetMaxAttempts wrong tries match.
-func (s *ResetService) rejectWithoutCode(ctx context.Context, email, otp string) error {
-	_ = HashOTP(make([]byte, argonSaltLen), email, otp)
-	n, err := s.cache.Incr(ctx, resetAttemptsKey(email, "none"), ResetOTPTTL)
-	if err != nil {
-		return fmt.Errorf("auth: count attempt: %w", err)
-	}
-	if n > resetMaxAttempts {
-		return ErrResetOTPLocked
-	}
-	return ErrResetOTPInvalid
-}
-
 // Reset checks the code and stores the new password. On success every
 // session of the account ends (session version bump) and the code is spent.
 func (s *ResetService) Reset(ctx context.Context, email, otp, newPassword, confirmation string) error {
 	email = NormaliseEmail(email)
 	if err := ResetValidatePassword(newPassword, confirmation); err != nil {
 		return err
+	}
+	// Every e-mail takes the same steps: count the try, run one Argon2id
+	// hash (against a dummy when no code is stored), then answer. So the
+	// answer, the lock after resetMaxAttempts wrong tries and the time do
+	// not show which e-mails have an account.
+	n, err := s.cache.Incr(ctx, resetAttemptsKey(email), ResetOTPTTL)
+	if err != nil {
+		return fmt.Errorf("auth: count attempt: %w", err)
 	}
 	raw, err := s.cache.Get(ctx, resetCodeKey(email))
 	var rc resetCode
@@ -227,18 +226,16 @@ func (s *ResetService) Reset(ctx context.Context, email, otp, newPassword, confi
 	if !missing && json.Unmarshal(raw, &rc) != nil {
 		missing = true
 	}
+	salt, want := rc.Salt, rc.Hash
 	if missing {
-		return s.rejectWithoutCode(ctx, email, otp)
+		salt, want = make([]byte, argonSaltLen), nil
 	}
-	n, err := s.cache.Incr(ctx, resetAttemptsKey(email, rc.Nonce), ResetOTPTTL)
-	if err != nil {
-		return fmt.Errorf("auth: count attempt: %w", err)
-	}
+	match := subtle.ConstantTimeCompare(want, HashOTP(salt, email, otp)) == 1
 	if n > resetMaxAttempts {
 		_ = s.cache.Del(ctx, resetCodeKey(email))
 		return ErrResetOTPLocked
 	}
-	if !OTPMatches(rc.Hash, rc.Salt, email, otp) {
+	if missing || !match {
 		return ErrResetOTPInvalid
 	}
 	// Consume the code atomically: of two concurrent requests with the same
@@ -271,6 +268,6 @@ func (s *ResetService) Reset(ctx context.Context, email, otp, newPassword, confi
 	if _, err := s.sessions.BumpVersion(ctx, acc.ID); err != nil {
 		return fmt.Errorf("auth: end sessions: %w", err)
 	}
-	_ = s.cache.Del(ctx, resetCodeKey(email), resetAttemptsKey(email, rc.Nonce))
+	_ = s.cache.Del(ctx, resetCodeKey(email), resetAttemptsKey(email))
 	return nil
 }

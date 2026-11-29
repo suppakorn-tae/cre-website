@@ -17,7 +17,6 @@ describe('maskEmail', () => {
 describe('classifyResetFailure', () => {
   it('groups wrong and expired codes', () => {
     expect(fail({ '/otp': 'otp_invalid' })).toEqual({ kind: 'otp_bad' });
-    expect(fail({ '/otp': 'otp_expired' })).toEqual({ kind: 'otp_bad' });
   });
   it('flags a locked code', () => {
     expect(fail({ '/otp': 'otp_locked' })).toEqual({ kind: 'locked' });

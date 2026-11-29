@@ -22,14 +22,14 @@ type Shape = {
 };
 
 /**
- * Maps a failed reset call. Wrong and expired codes share one message, as in
+ * Maps a failed reset call. The api answers every bad code with `otp_invalid`; one message, as in
  * the hi-fi ("wrong or expired, password unchanged"); a locked code needs a
  * new one.
  */
 export function classifyResetFailure(error: Shape): ResetFailure {
   const otp = error.fields['/otp'];
   if (otp === 'otp_locked') return { kind: 'locked' };
-  if (otp === 'otp_invalid' || otp === 'otp_expired') return { kind: 'otp_bad' };
+  if (otp === 'otp_invalid') return { kind: 'otp_bad' };
   if (error.fields['/new_password'] === 'password_too_common') return { kind: 'password_common' };
   if (error.fields['/new_password'] === 'password_too_short') return { kind: 'password_short' };
   if (error.fields['/new_password_confirmation'] === 'password_mismatch') {
