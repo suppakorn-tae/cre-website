@@ -37,6 +37,8 @@ type accountLimited struct {
 var accountLimitedRoutes = []accountLimited{
 	{"DELETE /account", "DELETE", "/account", `{"password":"wrong-password"}`, 5},
 	{"PUT /account/password", "PUT", "/account/password", `{"current_password":"wrong","new_password":"another-password-1"}`, 10},
+	{"DELETE /account/sessions/{}", "DELETE", "/account/sessions/unknown-session-id-0001", "", 30},
+	{"DELETE /account/sessions/others", "DELETE", "/account/sessions/others", "", 30},
 }
 
 // A limiter lets `limit` requests through and answers 429 rate_limited with
@@ -99,7 +101,7 @@ func TestRateLimitsPerAccount(t *testing.T) {
 	for _, c := range accountLimitedRoutes {
 		t.Run(c.key, func(t *testing.T) {
 			a := testutil.NewAccount(t, e.db)
-			tok, _ := e.sess.Issue(a.ID, 1, false)
+			tok, _ := e.issue(a.ID, false)
 			me := &who{Account: a, token: tok}
 			expectBlockedAfter(t, c.limit, func(int) *httptest.ResponseRecorder {
 				return e.do(req{method: c.method, path: c.path, as: me, csrf: true, body: c.body})
@@ -107,7 +109,7 @@ func TestRateLimitsPerAccount(t *testing.T) {
 			// The counter is per account: another account is not locked out,
 			// even from the same address.
 			other := testutil.NewAccount(t, e.db)
-			otherTok, _ := e.sess.Issue(other.ID, 1, false)
+			otherTok, _ := e.issue(other.ID, false)
 			w := e.do(req{method: c.method, path: c.path, as: &who{Account: other, token: otherTok}, csrf: true, body: c.body})
 			if w.Code == http.StatusTooManyRequests {
 				t.Fatalf("another account is limited too: %s", w.Body)

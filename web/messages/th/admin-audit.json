@@ -31,13 +31,16 @@
     "rl_threshold_edit": "แก้ไขเกณฑ์ RL",
     "impact_table_edit": "แก้ไขตารางผลกระทบ",
     "export_request": "ขอส่งออกข้อมูล",
-    "export_download": "ดาวน์โหลดข้อมูลส่งออก"
+    "export_download": "ดาวน์โหลดข้อมูลส่งออก",
+    "session_revoke": "ออกจากระบบอุปกรณ์อื่น",
+    "session_revoke_others": "ออกจากระบบอุปกรณ์อื่นทั้งหมด"
   },
   "targets": {
     "account": "ผู้ใช้",
     "indicator": "ตัวชี้วัด",
     "impact_table": "ตารางผลกระทบ",
     "job": "งานส่งออก",
+    "session": "อุปกรณ์ที่เข้าสู่ระบบ",
     "other": "อื่น ๆ"
   },
   "table": {

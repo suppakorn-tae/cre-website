@@ -241,7 +241,7 @@ func TestSoftDeletedProjectIs404(t *testing.T) {
 func TestDeactivatedAccountSessionIsRefused(t *testing.T) {
 	e := newEnv(t)
 	carol := testutil.NewAccount(t, e.db)
-	tok, _ := e.sess.Issue(carol.ID, 1, false)
+	tok, _ := e.issue(carol.ID, false)
 	c := &who{Account: carol, token: tok}
 	if w := e.do(req{method: "GET", path: "/auth/me", as: c}); w.Code != http.StatusOK {
 		t.Fatalf("control: %d %s", w.Code, w.Body)

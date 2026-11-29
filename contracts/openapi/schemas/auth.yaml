@@ -236,3 +236,65 @@ DeleteAccountRequest:
       type: string
       format: password
       maxLength: 128
+SessionBrowser:
+  type: string
+  description: Browser family, parsed from the User-Agent at sign-in. The raw header is not kept.
+  enum: [chrome, edge, firefox, safari, opera, samsung, other]
+SessionOS:
+  type: string
+  description: Operating system, parsed from the User-Agent at sign-in.
+  enum: [windows, macos, ios, android, chromeos, linux, other]
+DeviceSession:
+  type: object
+  description: One signed-in device (a live session) of the account.
+  required: [id, browser, os, network, signed_in_at, last_active_at, expires_at, keep_logged_in, current]
+  properties:
+    id:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{16,64}$'
+      description: Names the session for `endSession`. It is not a credential.
+      example: Jx3k9QeR2mYb7sWv1LpZ0a
+    browser:
+      $ref: '#/SessionBrowser'
+    os:
+      $ref: '#/SessionOS'
+    network:
+      type: [string, 'null']
+      description: The network the device signed in from, never the full address (IPv4 /24, IPv6 /48). Null when unknown.
+      example: 203.0.113.0/24
+    signed_in_at:
+      $ref: common.yaml#/schemas/Timestamp
+    last_active_at:
+      $ref: common.yaml#/schemas/Timestamp
+    expires_at:
+      $ref: common.yaml#/schemas/Timestamp
+    keep_logged_in:
+      type: boolean
+    current:
+      type: boolean
+      description: True for the session of this request (this device).
+DeviceSessionList:
+  type: object
+  required: [items, idle_timeout_seconds, remember_idle_timeout_seconds]
+  properties:
+    items:
+      type: array
+      maxItems: 1000
+      items:
+        $ref: '#/DeviceSession'
+    idle_timeout_seconds:
+      type: integer
+      minimum: 1
+      description: SESSION_IDLE_TIMEOUT. A session not used for this long ends.
+    remember_idle_timeout_seconds:
+      type: integer
+      minimum: 1
+      description: REMEMBER_IDLE_TIMEOUT, the same for a "keep me logged in" session.
+EndOtherSessionsResult:
+  type: object
+  required: [ended]
+  properties:
+    ended:
+      type: integer
+      minimum: 0
+      description: How many other sessions were signed out.

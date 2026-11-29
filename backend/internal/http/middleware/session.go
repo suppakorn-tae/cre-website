@@ -21,6 +21,12 @@ func PrincipalFrom(ctx context.Context) (session.Principal, bool) {
 	return p, ok
 }
 
+// DeviceOf is what a sign-in request tells about the browser, for the
+// session registry. Mount RealIP first.
+func DeviceOf(r *http.Request) session.Device {
+	return session.Device{UserAgent: r.UserAgent(), IP: ClientIP(r.Context())}
+}
+
 // Session requires a valid session cookie. The account must be active and
 // its session version must match the token; the role is taken from the
 // account record. Failures answer 401 `unauthenticated`. Request id and

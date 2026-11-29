@@ -42,6 +42,12 @@ type API struct {
 	SessionSecret string
 	SessionTTL    time.Duration
 	RememberTTL   time.Duration
+	// SessionIdleTimeout (SESSION_IDLE_TIMEOUT, default 30m) ends a normal
+	// session that is not used for that long; RememberIdleTimeout
+	// (REMEMBER_IDLE_TIMEOUT, default 7d) does the same for "keep me logged
+	// in". Each must be at least MinIdleTimeout and at most its lifetime.
+	SessionIdleTimeout  time.Duration
+	RememberIdleTimeout time.Duration
 	// AllowedOrigins are the full origins (scheme and host) accepted by the
 	// CSRF Origin check besides the request host. Defaults to PUBLIC_BASE_URL.
 	AllowedOrigins []string
@@ -114,6 +120,8 @@ func LoadAPI(get Getenv) (API, error) {
 	}
 	c.SessionTTL = r.duration("SESSION_TTL", 12*time.Hour)
 	c.RememberTTL = r.duration("REMEMBER_TTL", 30*24*time.Hour)
+	c.SessionIdleTimeout = r.idle("SESSION_IDLE_TIMEOUT", DefaultSessionIdleTimeout, "SESSION_TTL", c.SessionTTL)
+	c.RememberIdleTimeout = r.idle("REMEMBER_IDLE_TIMEOUT", DefaultRememberIdleTimeout, "REMEMBER_TTL", c.RememberTTL)
 	c.AllowedOrigins = r.origins("ALLOWED_ORIGINS", r.str("PUBLIC_BASE_URL", ""))
 	c.SMTPHost = r.str("SMTP_HOST", "")
 	c.SMTPPort = r.port("SMTP_PORT", 587)
@@ -207,6 +215,32 @@ func (r *reader) duration(key string, def time.Duration) time.Duration {
 	if err != nil || d <= 0 {
 		r.errs = append(r.errs, fmt.Errorf("%s: %q is not a positive duration", key, v))
 		return def
+	}
+	return d
+}
+
+// Idle timeout defaults and floor. The floor keeps the timeout well above
+// the one-minute step at which a used session moves its idle deadline.
+const (
+	DefaultSessionIdleTimeout  = 30 * time.Minute
+	DefaultRememberIdleTimeout = 7 * 24 * time.Hour
+	MinIdleTimeout             = 5 * time.Minute
+)
+
+// idle reads an idle timeout. It must be at least MinIdleTimeout and no
+// longer than the absolute lifetime named by ttlKey; a default longer than
+// a short lifetime is cut to it.
+func (r *reader) idle(key string, def time.Duration, ttlKey string, ttl time.Duration) time.Duration {
+	v, ok := r.get(key)
+	set := ok && v != ""
+	d := r.duration(key, def)
+	switch {
+	case d < MinIdleTimeout:
+		r.errs = append(r.errs, fmt.Errorf("%s: must be at least %s", key, MinIdleTimeout))
+	case d > ttl && set:
+		r.errs = append(r.errs, fmt.Errorf("%s: must not be longer than %s (%s)", key, ttlKey, ttl))
+	case d > ttl:
+		d = ttl
 	}
 	return d
 }

@@ -137,8 +137,7 @@ func endOtherSessions(w http.ResponseWriter, r *http.Request, sessions *session.
 		return err
 	}
 	tok, exp := sessions.Issue(p.AccountID, v, p.Remember)
-	sessions.SetCookie(w, tok, exp, p.Remember)
-	return nil
+	return sessions.Begin(r.Context(), w, tok, exp, p.Remember, middleware.DeviceOf(r))
 }
 
 // start serves POST /auth/google/start (startGoogleAuth). The state is also
@@ -202,7 +201,9 @@ func (h *googleHandler) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if out.Session != nil {
 		middleware.SetLogAccount(r.Context(), out.Session.AccountID)
-		replaceSession(w, r, h.sessions, out.Session.Token, out.Session.Expires, false)
+		if replaceSession(w, r, h.sessions, out.Session.Token, out.Session.Expires, false) != nil {
+			out.Result = svc.ResultFailed
+		}
 	}
 	if out.PendingToken != "" {
 		h.setCookie(w, googlePendingCookie, out.PendingToken, svc.GooglePendingTTL)
@@ -253,7 +254,10 @@ func (h *googleHandler) complete(w http.ResponseWriter, r *http.Request) {
 	}
 	h.setCookie(w, googlePendingCookie, "", -time.Second)
 	middleware.SetLogAccount(r.Context(), res.AccountID)
-	replaceSession(w, r, h.sessions, res.Token, res.Expires, false)
+	if replaceSession(w, r, h.sessions, res.Token, res.Expires, false) != nil {
+		middleware.WriteError(w, r, http.StatusInternalServerError, "internal", "sign in failed")
+		return
+	}
 	terms := acc.TermsAcceptedAt.UTC()
 	writeJSON(w, http.StatusCreated, api.AuthSession{
 		User: api.Account{

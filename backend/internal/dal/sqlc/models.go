@@ -104,15 +104,17 @@ func (ns NullAdviceList) Value() (driver.Value, error) {
 type AuditAction string
 
 const (
-	AuditActionUserRoleChange  AuditAction = "user_role_change"
-	AuditActionUserDeactivate  AuditAction = "user_deactivate"
-	AuditActionUserReactivate  AuditAction = "user_reactivate"
-	AuditActionUserDelete      AuditAction = "user_delete"
-	AuditActionAdviceEdit      AuditAction = "advice_edit"
-	AuditActionRlThresholdEdit AuditAction = "rl_threshold_edit"
-	AuditActionImpactTableEdit AuditAction = "impact_table_edit"
-	AuditActionExportRequest   AuditAction = "export_request"
-	AuditActionExportDownload  AuditAction = "export_download"
+	AuditActionUserRoleChange      AuditAction = "user_role_change"
+	AuditActionUserDeactivate      AuditAction = "user_deactivate"
+	AuditActionUserReactivate      AuditAction = "user_reactivate"
+	AuditActionUserDelete          AuditAction = "user_delete"
+	AuditActionAdviceEdit          AuditAction = "advice_edit"
+	AuditActionRlThresholdEdit     AuditAction = "rl_threshold_edit"
+	AuditActionImpactTableEdit     AuditAction = "impact_table_edit"
+	AuditActionExportRequest       AuditAction = "export_request"
+	AuditActionExportDownload      AuditAction = "export_download"
+	AuditActionSessionRevoke       AuditAction = "session_revoke"
+	AuditActionSessionRevokeOthers AuditAction = "session_revoke_others"
 )
 
 func (e *AuditAction) Scan(src interface{}) error {

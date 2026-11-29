@@ -10,13 +10,14 @@ import (
 	"github.com/suppakorn-tae/cre-website/backend/internal/http/middleware"
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/app"
 	svc "github.com/suppakorn-tae/cre-website/backend/internal/service/account"
+	"github.com/suppakorn-tae/cre-website/backend/internal/service/audit"
 )
 
 // Routes registers the account endpoints under /account. Every route needs a
 // session (d.Auth) and only ever touches the session's own account.
 //
 // Rate limits, per account (env <prefix>_LIMIT and <prefix>_WINDOW override
-// the defaults): RL_ACCOUNT_PASSWORD, RL_ACCOUNT_DELETE.
+// the defaults): RL_ACCOUNT_PASSWORD, RL_ACCOUNT_DELETE, RL_ACCOUNT_SESSIONS.
 func Routes(r chi.Router, d app.Deps) {
 	db, ok := d.DB.(svc.DB)
 	if !ok || d.Auth == nil || d.Sessions == nil {
@@ -33,4 +34,13 @@ func Routes(r chi.Router, d app.Deps) {
 	r.With(rl("RL_ACCOUNT_DELETE", 5, 15*time.Minute, keyAccount)).Delete("/", h.delete)
 	r.Delete("/google", authh.UnlinkGoogleHandler(d)) // unlink Google (IO-106, google.go in handler/auth)
 	r.With(rl("RL_ACCOUNT_PASSWORD", 10, 15*time.Minute, keyAccount)).Put("/password", h.changePassword)
+
+	// Sessions page (ASVS V7.5.2), only when the session registry is on.
+	if d.Sessions.Registered() {
+		sh := sessionsHandler{sessions: d.Sessions, audit: audit.New(audit.NewRepository()), db: db}
+		end := rl("RL_ACCOUNT_SESSIONS", 30, 15*time.Minute, keyAccount)
+		r.Get("/sessions", sh.list)
+		r.With(end).Delete("/sessions/others", sh.endOthers)
+		r.With(end).Delete("/sessions/{session_id}", sh.endOne)
+	}
 }

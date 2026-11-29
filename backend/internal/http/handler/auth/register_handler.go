@@ -196,7 +196,10 @@ func (h *registerHandler) verify(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, exp := h.sessions.Issue(acc.ID.String(), acc.SessionVersion, false)
 	middleware.SetLogAccount(r.Context(), acc.ID.String())
-	replaceSession(w, r, h.sessions, tok, exp, false)
+	if replaceSession(w, r, h.sessions, tok, exp, false) != nil {
+		middleware.WriteError(w, r, http.StatusInternalServerError, "internal", "sign in failed")
+		return
+	}
 	terms := acc.TermsAcceptedAt
 	writeJSON(w, http.StatusCreated, api.AuthSession{
 		User: api.Account{

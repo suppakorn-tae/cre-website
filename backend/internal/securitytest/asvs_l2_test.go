@@ -84,8 +84,8 @@ func TestPasswordChangeEndsEveryOtherSession(t *testing.T) {
 	e := newEnv(t)
 	a := testutil.NewAccount(t, e.db)
 	e.withPassword(t, a.ID, "Lantern-Harbour-7731")
-	this, _ := e.sess.Issue(a.ID, 1, false)
-	other, _ := e.sess.Issue(a.ID, 1, true)
+	this, _ := e.issue(a.ID, false)
+	other, _ := e.issue(a.ID, true)
 	if !e.signedIn(t, this) || !e.signedIn(t, other) {
 		t.Fatal("control: both devices should be signed in")
 	}
@@ -115,7 +115,7 @@ func TestSensitiveActionsNeedTheCurrentPassword(t *testing.T) {
 	e := newEnv(t)
 	a := testutil.NewAccount(t, e.db)
 	e.withPassword(t, a.ID, "Lantern-Harbour-7731")
-	tok, _ := e.sess.Issue(a.ID, 1, false)
+	tok, _ := e.issue(a.ID, false)
 	me := &who{Account: a, token: tok}
 	hash := func() string {
 		var h string
@@ -169,7 +169,7 @@ func TestLongPasswordsAreAccepted(t *testing.T) {
 
 	a := testutil.NewAccount(t, e.db)
 	e.withPassword(t, a.ID, "Lantern-Harbour-7731")
-	tok, _ := e.sess.Issue(a.ID, 1, false)
+	tok, _ := e.issue(a.ID, false)
 	next := long(128)
 	w := e.do(req{
 		method: "PUT", path: "/account/password", as: &who{Account: a, token: tok}, csrf: true, origin: origin,
