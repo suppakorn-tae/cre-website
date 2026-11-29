@@ -103,6 +103,9 @@ type Worker struct {
 	HTTPAddr string
 	// ExportTimeout and ReportTimeout bound one export or report job.
 	ExportTimeout, ReportTimeout time.Duration
+	// PDFTimeout bounds one render attempt against Gotenberg. A report tries
+	// twice, so two attempts and the retry pause fit inside ReportTimeout.
+	PDFTimeout time.Duration
 	// StuckMargin is added to those limits before the stuck-job sweep fails
 	// a job that is still running.
 	StuckMargin time.Duration
@@ -160,6 +163,10 @@ func LoadAPI(get Getenv) (API, error) {
 // under it.
 const MaxTaskTimeout = 30 * time.Minute
 
+// PDFRetryDelay is the pause the pdf client takes before its one retry; the
+// pdf package test keeps it equal to the client's own.
+const PDFRetryDelay = 500 * time.Millisecond
+
 // LoadWorker reads the worker configuration and reports every problem at once.
 func LoadWorker(get Getenv) (Worker, error) {
 	r := reader{get: get}
@@ -169,6 +176,7 @@ func LoadWorker(get Getenv) (Worker, error) {
 	}
 	c.ExportTimeout = r.duration("EXPORT_TIMEOUT", 25*time.Minute)
 	c.ReportTimeout = r.duration("REPORT_TIMEOUT", 5*time.Minute)
+	c.PDFTimeout = r.duration("PDF_TIMEOUT", 120*time.Second)
 	c.StuckMargin = r.duration("JOB_STUCK_MARGIN", 10*time.Minute)
 	c.QueuedMaxAge = r.duration("JOB_QUEUED_MAX_AGE", 6*time.Hour)
 	// asynq ends a task after MaxTaskTimeout, so a longer limit never applies.
@@ -180,6 +188,12 @@ func LoadWorker(get Getenv) (Worker, error) {
 			r.errs = append(r.errs, fmt.Errorf("%s: %s must be under %s, the task limit asynq sets when a job is enqueued",
 				l.key, l.d, MaxTaskTimeout))
 		}
+	}
+	// A render is tried twice, so both attempts and the pause must fit in the
+	// job limit; otherwise the job ends mid-retry with a vague time-out.
+	if need := 2*c.PDFTimeout + PDFRetryDelay; need > c.ReportTimeout {
+		r.errs = append(r.errs, fmt.Errorf("PDF_TIMEOUT: two attempts of %s and a %s pause need %s, over REPORT_TIMEOUT %s; "+
+			"lower PDF_TIMEOUT or raise REPORT_TIMEOUT", c.PDFTimeout, PDFRetryDelay, need, c.ReportTimeout))
 	}
 	return c, r.err()
 }

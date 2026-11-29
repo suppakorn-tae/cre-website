@@ -165,7 +165,7 @@ func TestLoadWorkerJobLimits(t *testing.T) {
 	base := map[string]string{"DATABASE_URL": "p", "VALKEY_ADDR": "v"}
 	c, err := LoadWorker(env(base))
 	if err != nil || c.ExportTimeout != 25*time.Minute || c.ReportTimeout != 5*time.Minute ||
-		c.StuckMargin != 10*time.Minute || c.QueuedMaxAge != 6*time.Hour {
+		c.PDFTimeout != 120*time.Second || c.StuckMargin != 10*time.Minute || c.QueuedMaxAge != 6*time.Hour {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
 	base["EXPORT_TIMEOUT"] = "20m"
@@ -173,6 +173,39 @@ func TestLoadWorkerJobLimits(t *testing.T) {
 	c, err = LoadWorker(env(base))
 	if c.ExportTimeout != 20*time.Minute || err == nil || !strings.Contains(err.Error(), "JOB_QUEUED_MAX_AGE") {
 		t.Fatalf("override: %+v %v", c, err)
+	}
+}
+
+func TestLoadWorkerPDFTimeout(t *testing.T) {
+	load := func(extra map[string]string) (Worker, error) {
+		e := map[string]string{"DATABASE_URL": "p", "VALKEY_ADDR": "v"}
+		for k, v := range extra {
+			e[k] = v
+		}
+		return LoadWorker(env(e))
+	}
+	type m = map[string]string
+	c, err := load(m{"PDF_TIMEOUT": "2m"})
+	if err != nil || c.PDFTimeout != 2*time.Minute {
+		t.Fatalf("parse: %v %v", c.PDFTimeout, err)
+	}
+	for _, v := range []string{"bad", "0s", "-5s"} {
+		if _, err := load(m{"PDF_TIMEOUT": v}); err == nil || !strings.Contains(err.Error(), "PDF_TIMEOUT") {
+			t.Errorf("PDF_TIMEOUT=%s: want error naming the key, got %v", v, err)
+		}
+	}
+	// Two attempts plus the pause must fit in REPORT_TIMEOUT.
+	if _, err := load(m{"PDF_TIMEOUT": "150s"}); err == nil || !strings.Contains(err.Error(), "REPORT_TIMEOUT") {
+		t.Errorf("150s in the default 5m: want ordering error, got %v", err)
+	}
+	if _, err := load(m{"PDF_TIMEOUT": "149s"}); err != nil {
+		t.Errorf("149s in 5m: %v", err)
+	}
+	if _, err := load(m{"PDF_TIMEOUT": "150s", "REPORT_TIMEOUT": "6m"}); err != nil {
+		t.Errorf("150s in 6m: %v", err)
+	}
+	if _, err := load(m{"PDF_TIMEOUT": "100s", "REPORT_TIMEOUT": "200.5s"}); err != nil {
+		t.Errorf("exact fit: %v", err)
 	}
 }
 

@@ -143,6 +143,10 @@ check_secrets() {
   eq "valkey starts with its acl" '.services.valkey.entrypoint | join(" ")' "tini -- /bin/sh /opt/cre/valkey-start.sh"
   eq "gotenberg starts with basic auth" '.services.gotenberg.entrypoint | join(" ")' \
     "/usr/bin/tini -- /bin/sh /opt/cre/gotenberg-start.sh"
+  # PDF render limits: Gotenberg answers first (90s), then the worker's own
+  # attempt limit (120s), and two attempts fit in the job limit (5m).
+  eq "gotenberg render limit" '.services.gotenberg.environment.GOTENBERG_API_TIMEOUT' 90s
+  eq "worker pdf attempt limit" '.services.worker.environment.PDF_TIMEOUT' 120s
   # The Go binaries read only the NAME_FILE variables listed in secretenv.Names;
   # any other one would leave NAME empty at run time.
   names=$(sed -n '/^var Names = \[\]string{/,/^}/p' "$here/../../backend/internal/platform/secretenv/secretenv.go" |

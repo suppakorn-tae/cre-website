@@ -522,6 +522,54 @@ Migrations are forward only. If the bad release ran one, restoring the old
 images is not enough: restore from backup instead (see [restore.md](restore.md)),
 or ship a fix forward.
 
+## PDF reports fail on a slow server
+
+Symptom: report jobs end as failed or timed out on a small server, while the
+same report renders fast on a bigger one. Gotenberg stops a render that runs
+past its own limit (its default was 30s), and the worker also bounds each try.
+
+See the cause in the logs:
+
+```sh
+deploy/backup/deploy.sh logs gotenberg | tail -20   # a 504 or "context deadline exceeded" is the render limit
+deploy/backup/deploy.sh logs worker | grep -i "gotenberg"
+```
+
+The worker log shows `pdf: gotenberg render failed: status 504` when Gotenberg
+gave up first (raise `GOTENBERG_API_TIMEOUT`), or `pdf: post to gotenberg:
+... context deadline exceeded` when the worker did (raise `PDF_TIMEOUT`). A
+job failing with "timed out" and no such line means the whole job ran over
+`REPORT_TIMEOUT`.
+
+Raise them in `.env.prod`, always in this order:
+
+```
+GOTENBERG_API_TIMEOUT  <  PDF_TIMEOUT,   PDF_TIMEOUT * 2 + 1s  <=  REPORT_TIMEOUT  <  30m
+        90s                 120s                              5m
+```
+
+- `GOTENBERG_API_TIMEOUT` (default `90s`): how long Gotenberg lets one render
+  run. The start script refuses a value that is not a positive duration such
+  as `90s` or `2m`, and the container stops with that message.
+- `PDF_TIMEOUT` (default `120s`): how long the worker waits for one try. It
+  must be longer than Gotenberg's limit so Gotenberg answers first, with a
+  clear error. A report is tried twice, so two tries plus the half-second
+  pause must fit in `REPORT_TIMEOUT`; the worker refuses to start otherwise
+  and names the two variables.
+- `REPORT_TIMEOUT` (default `5m`): the limit for the whole report job. It must
+  stay under 30m. The stuck-job sweep waits this long plus `JOB_STUCK_MARGIN`
+  (10m), so raising it only delays the sweep.
+
+For example, for renders that take about 2 minutes: `GOTENBERG_API_TIMEOUT=3m`,
+`PDF_TIMEOUT=4m`, `REPORT_TIMEOUT=10m`. Then recreate both services:
+
+```sh
+deploy/backup/deploy.sh up -d gotenberg worker
+```
+
+Check: `deploy/backup/deploy.sh exec gotenberg env | grep API_TIMEOUT` shows the
+value, and a new report finishes.
+
 ## Restore and backups
 
 Backups, the restore procedure and the automatic restore check are in [restore.md](restore.md).
