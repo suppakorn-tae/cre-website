@@ -42,8 +42,9 @@ CRON
 
 log "starting pgbackrest tls server"
 gosu postgres pgbackrest server &
-log "starting metrics on :9099/cgi-bin/metrics"
-gosu postgres httpd -f -p 9099 -h /opt/backup/www &
+# Loopback only: nothing outside the container reads it, so it needs no TLS.
+log "starting metrics on 127.0.0.1:9099/cgi-bin/metrics"
+gosu postgres httpd -f -p 127.0.0.1:9099 -h /opt/backup/www &
 gosu postgres /opt/backup/metrics.sh loop &
 gosu postgres /opt/backup/bootstrap.sh &
 

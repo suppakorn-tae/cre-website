@@ -3,6 +3,14 @@
 	email {$ACME_EMAIL}
 }
 
+# Upstreams on private-net speak TLS only (ASVS V12.3.3, IO-287). Caddy
+# checks their certificates against the internal CA from the keys service.
+(internal_tls) {
+	transport http {
+		tls_trust_pool file /run/cre/ca/ca.crt
+	}
+}
+
 {$SITE_ADDRESS:conriskexpert.com} {
 	encode zstd gzip
 
@@ -42,15 +50,21 @@
 	# The API serves its liveness probe at /healthz, outside the /api/v1 prefix.
 	handle /api/v1/healthz {
 		rewrite * /healthz
-		reverse_proxy api:4000
+		reverse_proxy https://api:4000 {
+			import internal_tls
+		}
 	}
 
 	handle /api/v* {
-		reverse_proxy api:4000
+		reverse_proxy https://api:4000 {
+			import internal_tls
+		}
 	}
 
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy https://web:3000 {
+			import internal_tls
+		}
 	}
 }
 

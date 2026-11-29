@@ -13,4 +13,7 @@ if [ -z "$pw" ]; then
 fi
 export GOTENBERG_API_BASIC_AUTH_USERNAME=cre GOTENBERG_API_BASIC_AUTH_PASSWORD="$pw"
 unset pw
-exec gotenberg --api-enable-basic-auth --api-disable-download-from "$@"
+# TLS only (ASVS V12.3.3), with the certificate from the keys service.
+exec gotenberg --api-enable-basic-auth --api-disable-download-from \
+  --api-tls-cert-file "${GOTENBERG_KEYS_DIR:-/run/cre}/tls/tls.crt" \
+  --api-tls-key-file "${GOTENBERG_KEYS_DIR:-/run/cre}/tls/tls.key" "$@"
