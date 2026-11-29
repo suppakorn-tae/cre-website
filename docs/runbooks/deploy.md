@@ -60,6 +60,7 @@ Tick each item. Do them in this order.
 - [ ] **6. `.env.prod`.** Run `deploy/init-env.sh`. See [Secrets](#secrets).
 - [ ] **7. Database roles.** `init-env.sh` sets `APP_DB_PASSWORD` in both places. See [Database roles](#database-roles).
 - [ ] **8. Backups.** See [Backup](#backup).
+- [ ] **8b. Logs.** Keep the journal on disk: `sudo deploy/logs/setup.sh journald`. Shipping to a separate log host is optional for now; see [Logs](#logs).
 - [ ] **9. First deploy** with [Every deploy](#every-deploy), then the [staging acceptance checklist](#staging-acceptance-checklist-io-80).
 
 ### Clock
@@ -347,6 +348,45 @@ requires both (`compose.prod.yaml`). To set it up:
 Optional limits: `RL_GOOGLE_IP_LIMIT`/`_WINDOW` (default 30 per 15m per IP)
 and `RL_REPORT_REQUEST_LIMIT`/`_WINDOW` (default 10 per 10m per account).
 
+### Logs
+
+Production containers log to the host's systemd journal (`compose.prod.yaml`,
+driver `journald`, tag `cre.<container>`). A log stays when its container is
+recreated, and `deploy/backup/deploy.sh logs` still reads it.
+
+1. **Keep it on disk, once per host:**
+
+   ```sh
+   sudo deploy/logs/setup.sh journald --retention-days 90 --max-size 2G
+   ```
+
+   The journal is readable by root and the `systemd-journal` group only. The
+   logs hold client IP addresses: choose the retention with the project owner
+   (90 days is the default).
+
+   Check: `journalctl -o cat CONTAINER_TAG=cre.cre-api-1 -n 3` prints recent
+   api lines.
+
+2. **Ship them off the host (ASVS V16.4.3).** Off until you run it, because it
+   needs a second machine or a log service that accepts syslog over TLS. On the
+   log host, set up rsyslog from `deploy/logs/receiver.conf.example`. Then on the
+   app host:
+
+   ```sh
+   sudo apt-get install rsyslog rsyslog-gnutls
+   sudo deploy/logs/setup.sh forward --host logs.example.net --ca /etc/cre/log-ca.crt
+   ```
+
+   rsyslog reads the journal, keeps only the `cre.*` lines, and sends them over
+   TLS (port 6514, the log host's certificate and name checked). A disk queue
+   of up to 1 GB holds the lines while the log host is down, so a restart of
+   either side loses nothing. `--dry-run` prints the file first.
+   `forward-off` stops it. If the host's `/etc/rsyslog.conf` already loads
+   `imjournal` (RHEL family), remove that line from the generated file.
+
+   Check: on the log host, `/var/log/cre/<app host>/<today>.log` grows when you
+   open the site.
+
 ### Backup
 
 Set `BACKUP_ENABLED=true` and the `BACKUP_*` variables (bucket at a
@@ -492,3 +532,4 @@ Backups, the restore procedure and the automatic restore check are in [restore.m
 - [ ] First full backup in the S3-compatible bucket, restore check passes
 - [ ] Running images match the digests pinned for the intended version or SHA
 - [ ] `timedatectl` on the host shows `System clock synchronized: yes`
+- [ ] `journalctl CONTAINER_TAG=cre.cre-api-1 -n 1` shows an api line, and the journal is persistent

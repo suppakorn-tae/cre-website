@@ -215,6 +215,7 @@ jobs:
           sh deploy/test/caddyfile_test.sh
           sh deploy/test/compose_test.sh
           sh deploy/test/keys_test.sh
+          sh deploy/test/logs_test.sh
 
   # The single check to require for the areas above. It always runs, fails if any
   # needed job failed or was cancelled, and passes when jobs were skipped by the
