@@ -52,7 +52,7 @@ same "s3-init makes the app key the api uses" "$k/api/s3_secret_key" "$k/s3-init
 same "backup gets the mirror key" "$k/backup/s3_secret_key" "$k/s3-init/mirror_secret_key"
 differ "the mirror key is not the app key" "$k/backup/s3_access_key" "$k/api/s3_access_key"
 if grep -qx "10001 $k/api/.valkey_password.tmp" "$CHOWN_LOG" && grep -qx "1001 $k/gotenberg/.password.tmp" "$CHOWN_LOG" &&
-  grep -qx "999 $k/backup/.s3_secret_key.tmp" "$CHOWN_LOG" && grep -qx "0 $k/valkey" "$CHOWN_LOG"; then
+  grep -qx "999 $k/backup/.s3_secret_key.tmp" "$CHOWN_LOG" && grep -qx "999 $k/valkey" "$CHOWN_LOG" && grep -qx "0 $k/caddy/ca" "$CHOWN_LOG"; then
   ok "each folder belongs to its service's user"
 else
   fail "each folder belongs to its service's user: $(head -c 300 "$CHOWN_LOG")"
@@ -67,6 +67,60 @@ run_keys rotate
 differ "rotate makes a new password" "$work/before" "$k/api/valkey_password"
 same "rotate keeps the copies in step" "$k/api/valkey_password" "$k/valkey/api_password"
 if run_keys bogus; then fail "keys refuses an unknown argument"; else ok "keys refuses an unknown argument"; fi
+
+# ---- internal TLS (ASVS V12.3.1, V12.3.3, V12.3.4)
+ca="$k/api/ca/ca.crt"
+for s in api web db valkey gotenberg; do
+  crt="$k/$s/tls/tls.crt"
+  if openssl verify -CAfile "$ca" "$crt" >/dev/null 2>&1; then ok "$s certificate is signed by the CA"; else
+    fail "$s certificate is signed by the CA"
+  fi
+  if openssl x509 -in "$crt" -noout -ext subjectAltName 2>/dev/null | grep -qx "    DNS:$s"; then
+    ok "$s certificate names only $s"
+  else
+    fail "$s certificate names only $s"
+  fi
+  if [ "$(stat -c %a "$k/$s/tls/tls.key")" = 400 ]; then ok "$s key is mode 400"; else fail "$s key is mode 400"; fi
+done
+if openssl verify -CAfile "$ca" "$k/rustfs/tls/rustfs_cert.pem" >/dev/null 2>&1 && [ -s "$k/rustfs/tls/rustfs_key.pem" ]; then
+  ok "rustfs gets its certificate under the names it looks for"
+else
+  fail "rustfs gets its certificate under the names it looks for"
+fi
+for s in api worker web caddy migrate valkey gotenberg rustfs s3-init backup; do
+  if cmp -s "$ca" "$k/$s/ca/ca.crt"; then ok "$s gets the CA certificate"; else fail "$s gets the CA certificate"; fi
+done
+for s in worker caddy migrate s3-init backup; do
+  if [ -e "$k/$s/tls" ]; then fail "$s (a client only) gets no server key"; else ok "$s (a client only) gets no server key"; fi
+done
+if find "$k" -path "$k/.master" -prune -o -name 'ca.key' -print | grep -q .; then
+  fail "the CA key stays in the master folder"
+else
+  ok "the CA key stays in the master folder"
+fi
+# The name constraint: even with the CA key, a certificate for another name
+# does not verify.
+m="$k/.master/tls/ca"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=evil" \
+  -keyout "$work/evil.key" -out "$work/evil.csr" 2>/dev/null
+printf 'subjectAltName=DNS:accounts.google.com\n' >"$work/evil.ext"
+openssl x509 -req -in "$work/evil.csr" -CA "$m/ca.crt" -CAkey "$m/ca.key" -set_serial 7 -days 1 \
+  -extfile "$work/evil.ext" -out "$work/evil.crt" 2>/dev/null
+if openssl verify -CAfile "$ca" "$work/evil.crt" >/dev/null 2>&1; then
+  fail "the CA cannot vouch for an outside name"
+else
+  ok "the CA cannot vouch for an outside name"
+fi
+cp "$k/api/tls/tls.crt" "$work/crt-before"
+run_keys
+same "a second run keeps the certificates" "$work/crt-before" "$k/api/tls/tls.crt"
+run_keys rotate-tls
+differ "rotate-tls makes new certificates" "$work/crt-before" "$k/api/tls/tls.crt"
+if openssl verify -CAfile "$k/web/ca/ca.crt" "$k/api/tls/tls.crt" >/dev/null 2>&1; then
+  ok "after rotate-tls the new CA signs the new certificates"
+else
+  fail "after rotate-tls the new CA signs the new certificates"
+fi
 
 # ---- valkey-start.sh
 run="$work/run"
