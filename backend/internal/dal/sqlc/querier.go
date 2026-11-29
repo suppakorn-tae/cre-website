@@ -144,6 +144,9 @@ type Querier interface {
 	// Looks an account up by e-mail for log in and password reset. A deleted
 	// account has no e-mail, so it never matches.
 	GetAccountForLogin(ctx context.Context, email pgtype.Text) (GetAccountForLoginRow, error)
+	// Re-authentication before linking or unlinking Google (ASVS V7.5.1): the
+	// hash of an active account, NULL when it has no password.
+	GetAccountPasswordHash(ctx context.Context, id uuid.UUID) (pgtype.Text, error)
 	// What GET /auth/me returns about the signed-in account.
 	GetAccountProfile(ctx context.Context, id uuid.UUID) (GetAccountProfileRow, error)
 	// The record the session middleware checks on every request. Role, status

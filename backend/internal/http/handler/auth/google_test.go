@@ -109,6 +109,28 @@ func (s *gAccounts) ByEmail(_ context.Context, e string) (svc.GoogleAccount, err
 	return s.acc(s.find(func(r *gRow) bool { return r.email == e }))
 }
 
+const unlinkBody = `{"current_password":"correct horse battery staple"}`
+
+const gPassword = "correct horse battery staple"
+
+var (
+	gHashOnce sync.Once
+	gHash     string
+)
+
+// PasswordHash gives every row that has a password the hash of gPassword.
+func (s *gAccounts) PasswordHash(_ context.Context, id string) (string, error) {
+	r := s.find(func(r *gRow) bool { return r.id == id })
+	if r == nil {
+		return "", svc.ErrLoginNoAccount
+	}
+	if !r.password {
+		return "", nil
+	}
+	gHashOnce.Do(func() { gHash, _ = svc.HashPassword(gPassword) })
+	return gHash, nil
+}
+
 func (s *gAccounts) ByID(_ context.Context, id string) (svc.GoogleAccount, error) {
 	return s.acc(s.find(func(r *gRow) bool { return r.id == id }))
 }
@@ -172,12 +194,13 @@ func (s *gAccounts) GetProfile(_ context.Context, id string) (session.Profile, e
 }
 
 type gEnv struct {
-	t     *testing.T
-	h     http.Handler
-	fake  *oidctest.Provider
-	accs  *gAccounts
-	sess  *session.Service
-	cache *gMem
+	t       *testing.T
+	h       http.Handler
+	fake    *oidctest.Provider
+	accs    *gAccounts
+	sess    *session.Service
+	cache   *gMem
+	handler *googleHandler
 }
 
 func newGoogleEnv(t *testing.T) *gEnv {
@@ -194,7 +217,7 @@ func newGoogleEnv(t *testing.T) *gEnv {
 	r := chi.NewRouter()
 	r.Route("/api/v1/auth", func(r chi.Router) { h.mount(r, func(n http.Handler) http.Handler { return n }) })
 	r.With(middleware.Session(ss)).Delete("/api/v1/account/google", unlinkGoogle(g, ss))
-	return &gEnv{t: t, h: r, fake: fake, accs: accs, sess: ss, cache: cache}
+	return &gEnv{t: t, h: r, fake: fake, accs: accs, sess: ss, cache: cache, handler: h}
 }
 
 // do sends a request with cookies and checks the response against the
@@ -244,11 +267,19 @@ func (e *gEnv) sessionCookie(id string) *http.Cookie {
 	return &http.Cookie{Name: session.CookieName, Value: tok} //nolint:gosec // G124: test request cookie, never sent to a browser
 }
 
+// startBody is the start request; a link carries the account password.
+func startBody(intent string) string {
+	if intent == "link" {
+		return `{"intent":"link","current_password":"` + gPassword + `"}`
+	}
+	return `{"intent":"` + intent + `"}`
+}
+
 // start runs startGoogleAuth and lets the fake provider accept code "code"
 // for id. It returns the state and the browser-binding cookie.
 func (e *gEnv) start(intent string, id oidctest.Identity, cookies ...*http.Cookie) (string, *http.Cookie) {
 	e.t.Helper()
-	resp := e.do(http.MethodPost, "/api/v1/auth/google/start", `{"intent":"`+intent+`"}`, cookies...)
+	resp := e.do(http.MethodPost, "/api/v1/auth/google/start", startBody(intent), cookies...)
 	if resp.StatusCode != http.StatusOK {
 		e.t.Fatalf("start %s: %d", intent, resp.StatusCode)
 	}
@@ -371,7 +402,7 @@ func TestGoogleStartChecks(t *testing.T) {
 	}
 	id := uuid.NewString()
 	e.accs.rows = []*gRow{{id: id, email: "bob@example.com", sub: "g-bob", password: true}}
-	if resp := e.do(http.MethodPost, "/api/v1/auth/google/start", `{"intent":"link"}`, e.sessionCookie(id)); resp.StatusCode != http.StatusConflict {
+	if resp := e.do(http.MethodPost, "/api/v1/auth/google/start", startBody("link"), e.sessionCookie(id)); resp.StatusCode != http.StatusConflict {
 		t.Fatalf("link when linked: %d", resp.StatusCode)
 	}
 }
@@ -424,7 +455,7 @@ func TestGoogleLinkAndUnlinkEndOtherSessions(t *testing.T) {
 	if !signedIn(other) {
 		t.Fatal("control: the second device is not signed in")
 	}
-	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", fresh)
+	resp = e.do(http.MethodDelete, "/api/v1/account/google", unlinkBody, fresh)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("unlink: %d", resp.StatusCode)
 	}
@@ -447,20 +478,20 @@ func TestUnlinkGoogle(t *testing.T) {
 		{id: googleOnly, email: "a@example.com", sub: "g-a"},
 		{id: withPassword, email: "b@example.com", sub: "g-b", password: true},
 	}
-	resp := e.do(http.MethodDelete, "/api/v1/account/google", "", e.sessionCookie(googleOnly))
+	resp := e.do(http.MethodDelete, "/api/v1/account/google", unlinkBody, e.sessionCookie(googleOnly))
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(readBody(t, resp), "password_required") {
 		t.Fatalf("unlink without password: %d", resp.StatusCode)
 	}
-	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", e.sessionCookie(withPassword))
+	resp = e.do(http.MethodDelete, "/api/v1/account/google", unlinkBody, e.sessionCookie(withPassword))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("unlink: %d", resp.StatusCode)
 	}
 	// The unlink ended the old session; the fresh cookie is the one to use.
-	resp = e.do(http.MethodDelete, "/api/v1/account/google", "", cookie(resp, session.CookieName))
+	resp = e.do(http.MethodDelete, "/api/v1/account/google", unlinkBody, cookie(resp, session.CookieName))
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(readBody(t, resp), "google_not_linked") {
 		t.Fatalf("unlink twice: %d", resp.StatusCode)
 	}
-	if resp := e.do(http.MethodDelete, "/api/v1/account/google", ""); resp.StatusCode != http.StatusUnauthorized {
+	if resp := e.do(http.MethodDelete, "/api/v1/account/google", unlinkBody); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("no session: %d", resp.StatusCode)
 	}
 }
@@ -566,5 +597,69 @@ func TestGoogleUnavailableWithoutConfig(t *testing.T) {
 		if err := contract.Validate(spec, creq, w.Result()); err != nil {
 			t.Fatalf("%s %s 503 does not match the contract: %v", c[0], c[1], err)
 		}
+	}
+}
+
+// A wrong or missing password stops a link before any Google URL exists, and
+// a link whose state has no password proof never links (ASVS V7.5.1).
+func TestGoogleLinkNeedsPassword(t *testing.T) {
+	e := newGoogleEnv(t)
+	id := uuid.NewString()
+	e.accs.rows = []*gRow{{id: id, email: "bob@example.com", password: true}}
+	sc := e.sessionCookie(id)
+	for name, body := range map[string]string{
+		"wrong":   `{"intent":"link","current_password":"not the password"}`,
+		"missing": `{"intent":"link"}`,
+	} {
+		resp := e.do(http.MethodPost, "/api/v1/auth/google/start", body, sc)
+		got := readBody(t, resp)
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(got, "current_password_incorrect") ||
+			strings.Contains(got, "authorization_url") {
+			t.Fatalf("%s password: %d %s", name, resp.StatusCode, got)
+		}
+		for k := range e.cache.m {
+			if strings.HasPrefix(k, "google:state:") {
+				t.Fatalf("%s password: a state was stored", name)
+			}
+		}
+	}
+	if e.accs.rows[0].sub != "" {
+		t.Fatal("linked without a password")
+	}
+}
+
+func TestUnlinkGoogleNeedsPassword(t *testing.T) {
+	e := newGoogleEnv(t)
+	id := uuid.NewString()
+	e.accs.rows = []*gRow{{id: id, email: "b@example.com", sub: "g-b", password: true}}
+	sc := e.sessionCookie(id)
+	for _, body := range []string{`{"current_password":"wrong"}`, `{"current_password":""}`} {
+		resp := e.do(http.MethodDelete, "/api/v1/account/google", body, sc)
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(readBody(t, resp), "current_password_incorrect") {
+			t.Fatalf("unlink with %s: %d", body, resp.StatusCode)
+		}
+	}
+	if e.accs.rows[0].sub != "g-b" {
+		t.Fatal("unlinked with a wrong password")
+	}
+}
+
+// Only a link start passes the account-keyed password limiter.
+func TestGoogleLinkPasswordLimiterOnlyOnLink(t *testing.T) {
+	e := newGoogleEnv(t)
+	id := uuid.NewString()
+	e.accs.rows = []*gRow{{id: id, email: "bob@example.com", password: true}}
+	sc := e.sessionCookie(id)
+	var names []string
+	e.handler.pwLimit = func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			names = append(names, "called")
+			next.ServeHTTP(w, r)
+		})
+	}
+	e.do(http.MethodPost, "/api/v1/auth/google/start", `{"intent":"link","current_password":"x"}`, sc)
+	e.do(http.MethodPost, "/api/v1/auth/google/start", `{"intent":"login"}`)
+	if len(names) != 1 {
+		t.Fatalf("limiter ran %d times, want 1 (link only)", len(names))
 	}
 }

@@ -374,7 +374,9 @@
       need a session (401 otherwise); `login` and `signup` are public, so
       this operation accepts both with or without a session. `link` is
       rejected with 409 `google_already_linked` if the account already has a
-      Google id.
+      Google id. `link` also needs `current_password` (ASVS V7.5.1): a wrong
+      one gives 422 `current_password_incorrect` and no URL, and the limit is
+      the one of `changePassword`.
     security:
       - {}
       - sessionCookie: []

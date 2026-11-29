@@ -151,6 +151,15 @@ GoogleStartRequest:
   properties:
     intent:
       $ref: '#/GoogleIntent'
+    current_password:
+      type: string
+      format: password
+      maxLength: 128
+      description: |
+        Re-authentication (ASVS V7.5.1). Required for intent `link` on an
+        account that has a password. Checked before the Google URL is made,
+        never stored; a short-lived proof is kept in the server-side OAuth
+        state. Ignored for the other intents.
 GoogleStartResponse:
   type: object
   required: [authorization_url]
@@ -225,6 +234,15 @@ ChangePasswordRequest:
       $ref: '#/Password'
     new_password_confirmation:
       $ref: '#/Password'
+UnlinkGoogleRequest:
+  type: object
+  required: [current_password]
+  description: Re-authentication before unlinking Google (ASVS V7.5.1).
+  properties:
+    current_password:
+      type: string
+      format: password
+      maxLength: 128
 DeleteAccountRequest:
   type: object
   description: |

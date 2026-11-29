@@ -92,4 +92,14 @@ func TestGooglePGStoreUnlink(t *testing.T) {
 	if got, err := s.ByID(ctx, a.ID); err != nil || got.HasGoogle || !got.HasPassword {
 		t.Fatalf("after unlink: %+v %v", got, err)
 	}
+	// The password check before link and unlink reads the hash.
+	if h, err := s.PasswordHash(ctx, a.ID); err != nil || h == "" {
+		t.Fatalf("password hash: %q %v", h, err)
+	}
+	if h, err := s.PasswordHash(ctx, only.ID.String()); err != nil || h != "" {
+		t.Fatalf("google-only password hash: %q %v", h, err)
+	}
+	if _, err := s.PasswordHash(ctx, uuid.NewString()); !errors.Is(err, auth.ErrLoginNoAccount) {
+		t.Fatalf("unknown account: %v", err)
+	}
 }

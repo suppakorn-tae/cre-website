@@ -39,3 +39,10 @@ WHERE id = $1 AND status = 'active' AND google_sub IS NOT NULL AND password_hash
 INSERT INTO account (id, email, google_sub, organisation, pseudonym, terms_accepted_at)
 VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, email, organisation, session_version, terms_accepted_at, created_at;
+
+-- name: GetAccountPasswordHash :one
+-- Re-authentication before linking or unlinking Google (ASVS V7.5.1): the
+-- hash of an active account, NULL when it has no password.
+SELECT password_hash
+FROM account
+WHERE id = $1 AND status = 'active';
