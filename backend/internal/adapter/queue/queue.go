@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/hibiken/asynq"
 )
@@ -23,7 +24,11 @@ var ErrUnknownQueue = errors.New("queue: unknown queue")
 
 func knownQueue(q string) bool { return q == Reports || q == Exports || q == Maintenance }
 
-func redisOpt(rawURL string) (asynq.RedisClientOpt, error) {
+// RedisOpt parses a redis:// or rediss:// URL for asynq. Unlike
+// asynq.ParseRedisURI it keeps the user name, so the client signs in to its
+// Valkey ACL user (redis://worker:password@valkey:6379) instead of the
+// disabled default user.
+func RedisOpt(rawURL string) (asynq.RedisClientOpt, error) {
 	o, err := asynq.ParseRedisURI(rawURL)
 	if err != nil {
 		return asynq.RedisClientOpt{}, fmt.Errorf("queue: parse url: %w", err)
@@ -31,6 +36,9 @@ func redisOpt(rawURL string) (asynq.RedisClientOpt, error) {
 	ro, ok := o.(asynq.RedisClientOpt)
 	if !ok {
 		return asynq.RedisClientOpt{}, errors.New("queue: only single-node redis:// urls are supported")
+	}
+	if u, err := url.Parse(rawURL); err == nil && u.User != nil {
+		ro.Username = u.User.Username()
 	}
 	return ro, nil
 }
@@ -49,7 +57,7 @@ var _ Enqueuer = (*Client)(nil)
 
 // NewClient connects lazily to the Valkey at rawURL.
 func NewClient(rawURL string) (*Client, error) {
-	ro, err := redisOpt(rawURL)
+	ro, err := RedisOpt(rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +104,7 @@ type Server struct {
 // size is the sum over queues and each queue's priority weight equals its
 // concurrency, which shares the pool in that proportion.
 func NewServer(cfg ServerConfig) (*Server, error) {
-	ro, err := redisOpt(cfg.RedisURL)
+	ro, err := RedisOpt(cfg.RedisURL)
 	if err != nil {
 		return nil, err
 	}

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -26,11 +25,17 @@ import (
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/httpserver"
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/log"
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/metrics"
+	"github.com/suppakorn-tae/cre-website/backend/internal/platform/secretenv"
 	"github.com/suppakorn-tae/cre-website/backend/internal/service/catalogue"
 	"github.com/suppakorn-tae/cre-website/backend/internal/service/versions"
 )
 
 func main() {
+	// Secrets mounted as files (NAME_FILE) become NAME before anything reads them.
+	if err := secretenv.Load(secretenv.OS, secretenv.Names...); err != nil {
+		log.New(os.Stderr, "error").Error("cannot read secret files, exiting", "error", err.Error())
+		os.Exit(1)
+	}
 	cfg, err := config.LoadAPI(os.LookupEnv)
 	if err != nil {
 		// The logger is not configured yet; still emit one JSON line to stderr.
@@ -53,7 +58,7 @@ func main() {
 		l.Error("unsafe database role, exiting", "error", err.Error())
 		os.Exit(1)
 	}
-	cache, err := valkey.New(valkeyURL(cfg.ValkeyAddr))
+	cache, err := valkey.New(cfg.ValkeyURL())
 	if err != nil {
 		l.Error("invalid VALKEY_ADDR, exiting", "error", err.Error())
 		os.Exit(1)
@@ -100,7 +105,7 @@ func main() {
 			os.Exit(1)
 		}
 		store.EnsureBucketLogged(context.Background(), l)
-		enq, err := queue.NewClient(valkeyURL(cfg.ValkeyAddr))
+		enq, err := queue.NewClient(cfg.ValkeyURL())
 		if err != nil {
 			l.Error("cannot create the queue client, exiting", "error", err.Error())
 			os.Exit(1)
@@ -131,15 +136,6 @@ func main() {
 		l.Error("api stopped with error", "error", err.Error())
 		os.Exit(1)
 	}
-}
-
-// valkeyURL turns VALKEY_ADDR (host:port) into the redis:// URL the client
-// parses; a value that already has a scheme is kept.
-func valkeyURL(addr string) string {
-	if strings.Contains(addr, "://") {
-		return addr
-	}
-	return "redis://" + addr
 }
 
 // decimals reads SCORE_DECIMALS or RM_DECIMALS (0 to 6), falling back to def
