@@ -29,16 +29,19 @@ test('the devices page signs out another device', async ({ page, browser }) => {
     await page.getByRole('link', { name: /จัดการอุปกรณ์/ }).click();
     await expect(page).toHaveURL(/\/account\/devices$/);
     const rows = page.getByRole('list', { name: sessions.listLabel }).getByRole('listitem');
-    await expect(rows).toHaveCount(2);
+    // This browser, the other one, and the session that sign-up through the
+    // api started (used least recently, so last).
+    await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText(sessions.current);
 
+    // The other browser signed in after sign-up: it is the next row.
     await rows.nth(1).getByRole('button').click();
     await page
       .getByRole('alertdialog')
       .getByRole('button', { name: sessions.confirmOne.confirm })
       .click();
     await expect(page.getByText(sessions.doneOne)).toBeVisible();
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(2);
 
     // The other device is signed out at once.
     expect((await phone.request.get('/api/v1/auth/me')).status()).toBe(401);
