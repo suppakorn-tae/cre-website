@@ -27,6 +27,7 @@ case "$1" in
   image) printf '%s@%s\n' "${5%:*}" "$(dig "$5")" ;;
   compose)
     echo "compose $* api=${IMAGE_DIGEST_API:-} web=${IMAGE_DIGEST_WEB:-}" >>"$DOCKER_LOG"
+    echo "api=${CRE_REV_API:-} worker=${CRE_REV_WORKER:-} db=${CRE_REV_DB:-} rustfs=${CRE_REV_RUSTFS:-}" >"$DOCKER_LOG.rev"
     ;;
 esac
 EOF
@@ -195,6 +196,19 @@ rm -f "$work/digests"
 ds_run "BACKUP_ENABLED=false
 IMAGE_TAG=latest" -- up -d
 check "dev exit 0" [ "$code" = 0 ]
+
+# A rotated secret changes the hash label of the services that use it, and
+# only theirs, so `up -d` recreates them (compose ignores secret contents).
+rev_of() { sed -n "s/.*$1=\([0-9a-f]*\).*/\1/p" "$work/docker.log.rev"; }
+ds_run "BACKUP_ENABLED=false" -- ps
+api1=$(rev_of api) worker1=$(rev_of worker) db1=$(rev_of db)
+ds_run "BACKUP_ENABLED=false
+SESSION_SECRET=rotated-session-secret-0123456789abcdef0123456789" -- ps
+check "hashes are set" [ -n "$api1" ] && [ -n "$db1" ]
+check "a new SESSION_SECRET changes the api hash" [ "$(rev_of api)" != "$api1" ]
+check "a new SESSION_SECRET keeps the worker hash" [ "$(rev_of worker)" = "$worker1" ]
+check "a new SESSION_SECRET keeps the db hash" [ "$(rev_of db)" = "$db1" ]
+check "the hash is not the secret" [ -z "$(grep rotated-session "$work/docker.log.rev")" ]
 check "dev no pin file" [ ! -f "$work/digests" ]
 
 [ "$fails" -eq 0 ] || {

@@ -42,20 +42,33 @@ services:
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
       BACKUP_S3_REGION: ${BACKUP_S3_REGION}
       BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
-      BACKUP_S3_KEY: ${BACKUP_S3_KEY}
-      BACKUP_S3_SECRET: ${BACKUP_S3_SECRET}
       BACKUP_S3_PATH_STYLE: ${BACKUP_S3_PATH_STYLE:-true}
       BACKUP_S3_VERIFY_TLS: ${BACKUP_S3_VERIFY_TLS:-y}
       BACKUP_LOCK_S3_BUCKET: ${BACKUP_LOCK_S3_BUCKET}
-      BACKUP_LOCK_S3_KEY: ${BACKUP_LOCK_S3_KEY:-}
-      BACKUP_LOCK_S3_SECRET: ${BACKUP_LOCK_S3_SECRET:-}
-      BACKUP_CIPHER_PASS: ${BACKUP_CIPHER_PASS}
-      # Source of the nightly reports/ mirror (read only use).
+      # Secrets as files (deploy/backup/load-secrets.sh), never in the env.
+      BACKUP_S3_KEY_FILE: /run/secrets/backup_s3_key
+      BACKUP_S3_SECRET_FILE: /run/secrets/backup_s3_secret
+      BACKUP_LOCK_S3_KEY_FILE: /run/secrets/backup_lock_s3_key
+      BACKUP_LOCK_S3_SECRET_FILE: /run/secrets/backup_lock_s3_secret
+      BACKUP_CIPHER_PASS_FILE: /run/secrets/backup_cipher_pass
+      # Source of the nightly reports/ mirror, with the read-only cre-mirror
+      # user that s3-init makes (never the RustFS root key).
       S3_ENDPOINT: ${S3_ENDPOINT}
       S3_BUCKET: ${S3_BUCKET}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_ACCESS_KEY_FILE: /run/cre/s3_access_key
+      S3_SECRET_KEY_FILE: /run/cre/s3_secret_key
+    # Owned by postgres (uid 999): the scheduled jobs run as that user.
+    # Hash of this service's secrets, set by deploy.sh: a rotated secret
+    # recreates the container on `up -d`.
+    labels: { cre.secrets-rev: "${CRE_REV_BACKUP:-}" }
+    secrets:
+      - { source: backup_s3_key, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup_s3_secret, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup_lock_s3_key, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup_lock_s3_secret, uid: "999", gid: "999", mode: 0400 }
+      - { source: backup_cipher_pass, uid: "999", gid: "999", mode: 0400 }
     volumes:
+      - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: backup } }
       - pgdata:/var/lib/postgresql:ro
       - pgsock:/var/run/postgresql
       - pgbackrest-tls:/etc/pgbackrest/tls
@@ -71,6 +84,21 @@ services:
     depends_on:
       db: { condition: service_healthy }
       rustfs: { condition: service_healthy }
+      s3-init: { condition: service_completed_successfully }
+
+# Required only when the backup profile is on. deploy.sh sets the two
+# optional lock-bucket keys to empty when the env file leaves them out.
+secrets:
+  backup_s3_key:
+    environment: BACKUP_S3_KEY
+  backup_s3_secret:
+    environment: BACKUP_S3_SECRET
+  backup_lock_s3_key:
+    environment: BACKUP_LOCK_S3_KEY
+  backup_lock_s3_secret:
+    environment: BACKUP_LOCK_S3_SECRET
+  backup_cipher_pass:
+    environment: BACKUP_CIPHER_PASS
 
 volumes:
   pgsock:
