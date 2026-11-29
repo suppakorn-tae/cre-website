@@ -4,7 +4,11 @@
 # other service on each `up` and changes nothing that already exists.
 #
 #   keys.sh            create what is missing, then hand out the copies
-#   keys.sh rotate     make every credential new, then hand out the copies
+#   keys.sh rotate     make every secret new, then hand out the copies
+#
+# The RustFS access keys (the user names) are made once and never rotated:
+# `s3-init` replaces the secret of an existing user, which ends the old one at
+# once, while a new access key would leave the old user valid.
 #
 # The master copy of each value sits in /keys/.master (this service only).
 # Each consumer mounts only its own folder of the same volume (a compose
@@ -36,10 +40,11 @@ uid_backup=999      # the reports mirror runs as postgres in the backup image
 
 hex() { od -An -vtx1 -N "$1" /dev/urandom | tr -d ' \n'; }
 
-# gen <name> <bytes>: makes the master value once (always, when rotating).
+# gen <name> <bytes> [keep]: makes the master value once, and again on rotate
+# unless "keep" is given.
 gen() {
   f=$master/$1
-  if [ "$rotate" = 1 ] || [ ! -s "$f" ]; then
+  if { [ "$rotate" = 1 ] && [ "${3:-}" != keep ]; } || [ ! -s "$f" ]; then
     hex "$2" >"$f.tmp"
     mv "$f.tmp" "$f"
     changed="$changed $1"
@@ -75,9 +80,9 @@ changed=
 gen valkey_api 24
 gen valkey_worker 24
 gen gotenberg 24
-gen s3_app_key 10
+gen s3_app_key 10 keep
 gen s3_app_secret 24
-gen s3_mirror_key 10
+gen s3_mirror_key 10 keep
 gen s3_mirror_secret 24
 
 put api "$uid_app" valkey_password valkey_api
