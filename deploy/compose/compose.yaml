@@ -373,11 +373,15 @@ services:
       - ./init/gotenberg-start.sh:/opt/cre/gotenberg-start.sh:ro
       - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: gotenberg } }
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--cacert", "/run/cre/ca/ca.crt", "https://gotenberg:3000/health"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
-      start_period: 10s
+      # /health checks Chromium and LibreOffice. On a slow host, and while a
+      # render runs, that takes more than a few seconds; a short timeout made
+      # Docker kill curl mid-handshake, so Gotenberg logged "TLS handshake
+      # error ... connection reset by peer" and could turn unhealthy.
+      test: ["CMD", "curl", "-fsS", "--max-time", "20", "--cacert", "/run/cre/ca/ca.crt", "https://gotenberg:3000/health"]
+      interval: 30s
+      timeout: 25s
+      retries: 5
+      start_period: 60s
     networks: [private-net]
     depends_on:
       keys: { condition: service_completed_successfully }
