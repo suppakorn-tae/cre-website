@@ -16,9 +16,9 @@ export const PROJECT_LIMIT_HINT_ID = 'project-limit-hint';
 /**
  * Primary "add project" link. With `compactOnPhone` it shrinks to a 44px icon
  * button below 600px; the label stays in the page for screen readers. With
- * `withLimit` it also shows "n / max" and, at the limit, turns off: the link
- * stays in the tab order (`aria-disabled`), does not navigate, and is described
- * by `ProjectLimitHint`, which the page puts below its header.
+ * `withLimit` it also shows "n / max" and, at the limit, turns into a button
+ * with `aria-disabled` that opens nothing, stays in the tab order and is
+ * described by `ProjectLimitHint`, which the page puts below its header.
  */
 export function AddProjectLink({
   label,
@@ -32,16 +32,27 @@ export function AddProjectLink({
   const t = useTranslations('projects.limit');
   const limit = useProjectLimit(withLimit);
   const off = limit?.atLimit === true;
-  const link = (
-    <Link
-      href="/projects/new"
-      className={compactOnPhone ? `${styles.addLink} ${styles.addCompact}` : styles.addLink}
-      aria-disabled={off || undefined}
-      aria-describedby={off ? PROJECT_LIMIT_HINT_ID : undefined}
-      onClick={off ? (e) => e.preventDefault() : undefined}
-    >
+  const className = compactOnPhone ? `${styles.addLink} ${styles.addCompact}` : styles.addLink;
+  const content = (
+    <>
       <Icon icon={IconPlus} size={20} />
       <span className={compactOnPhone ? styles.addText : undefined}>{label}</span>
+    </>
+  );
+  // At the limit this is a button, not a link: a link would still open "/projects/new" on a
+  // middle or Ctrl click, whatever `onClick` does. A button stays focusable and described.
+  const link = off ? (
+    <button
+      type="button"
+      className={className}
+      aria-disabled="true"
+      aria-describedby={PROJECT_LIMIT_HINT_ID}
+    >
+      {content}
+    </button>
+  ) : (
+    <Link href="/projects/new" className={className}>
+      {content}
     </Link>
   );
   if (!withLimit) return link;
@@ -56,15 +67,20 @@ export function AddProjectLink({
   );
 }
 
-/** Says why "add project" is off and how to get a slot back. Nothing below the limit. */
+/** Says why "add project" is off and how to get a slot back. An empty slot below the limit. */
 export function ProjectLimitHint() {
   const t = useTranslations('projects.limit');
   const limit = useProjectLimit();
-  if (!limit?.atLimit) return null;
+  // The slot keeps its line while the limit loads and below it, so the hint appearing does
+  // not push the page down.
   return (
-    <p id={PROJECT_LIMIT_HINT_ID} className={styles.limitHint}>
-      <Icon icon={IconInfoCircle} size={18} />
-      <span>{t('hint', { max: formatNumber(limit.max) })}</span>
-    </p>
+    <div className={styles.limitHintSlot}>
+      {limit?.atLimit && (
+        <p id={PROJECT_LIMIT_HINT_ID} className={styles.limitHint}>
+          <Icon icon={IconInfoCircle} size={18} />
+          <span>{t('hint', { max: formatNumber(limit.max) })}</span>
+        </p>
+      )}
+    </div>
   );
 }

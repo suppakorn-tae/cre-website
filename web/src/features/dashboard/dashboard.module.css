@@ -51,6 +51,13 @@
   font-weight: var(--weight-medium);
   text-decoration: none;
 }
+/* The at-limit control is a button: drop the browser button look. */
+button.addLink {
+  border: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
 .addLink:hover:not([aria-disabled='true']) {
   background: var(--color-blue-700);
 }
@@ -87,11 +94,16 @@
   background: var(--color-warning-bg);
   color: var(--color-warning);
 }
+/* One line is always reserved, so the hint does not shift what is below it. */
+.limitHintSlot {
+  min-height: var(--leading-small);
+  margin: calc(var(--space-3) * -1) 0 0;
+}
 .limitHint {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  margin: calc(var(--space-3) * -1) 0 0;
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--text-small);
   line-height: var(--leading-small);
@@ -166,6 +178,10 @@
   }
   .head {
     align-items: center;
+  }
+  /* The hint wraps to two lines on a phone, three on the narrowest. */
+  .limitHintSlot {
+    min-height: calc(var(--leading-small) * 2);
   }
   .addCompact {
     width: 44px;
@@ -996,5 +1012,11 @@
 @media (max-width: 767px) {
   .flush {
     margin-inline: 0;
+  }
+}
+
+@media (max-width: 359px) {
+  .limitHintSlot {
+    min-height: calc(var(--leading-small) * 3);
   }
 }

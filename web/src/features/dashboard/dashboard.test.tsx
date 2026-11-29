@@ -17,6 +17,9 @@ import { DashboardPage } from './DashboardPage';
 import { collectPages } from './api';
 import { IslandsPanel, TopIndicatorsPanel } from './Panels';
 import { formatMillionBaht } from './format';
+import { formatNumber } from '@/lib/format/locale';
+
+import { getProjectStore } from '../projects/mocks';
 import { ProjectsTable } from './ProjectsTable';
 import {
   dashboardHandlers,
@@ -324,9 +327,18 @@ describe('DashboardPage', () => {
     expect(html.match(/aria-pressed="false"/g)).toHaveLength(2);
     // Icon tiles, and a chevron on the clickable cards that are not shown.
     expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(7);
-    expect(html).toContain('318<span');
+    expect(html).toContain(`${formatMillionBaht(seedSummary.kpis.total_value_baht)}<span`);
     expect(html).toContain('ล้านบาท');
-    expect(html).not.toContain('317,950,000');
+    expect(html).not.toContain(formatNumber(seedSummary.kpis.total_value_baht));
+  });
+
+  it('counts the same projects as the projects list mock, which the limit chip counts', () => {
+    expect(seedSummary.kpis.project_count).toBe(getProjectStore().length);
+    expect(seedProjects.map((p) => p.project_id).sort()).toEqual(
+      getProjectStore()
+        .map((p) => p.id)
+        .sort(),
+    );
   });
 
   it('names the islands under the islands card', () => {

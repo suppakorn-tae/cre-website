@@ -5,6 +5,7 @@ import type { components, paths } from '@/lib/api/generated/schema';
 
 import { mockCatalogue } from '../../mocks/catalogue';
 
+import { getProjectStore } from '../projects/mocks';
 import type { DashboardProjectItem, DashboardSummary } from './api';
 
 // Feature-local mock of the dashboard api (IO-18 contract; backend not merged).
@@ -33,7 +34,7 @@ const islandNames: Record<string, string> = {
 // Per project: [H count, VH count] of the latest submitted version.
 const risk: ([number, number] | null)[] = [[6, 3], [3, 1], [9, 5], [2, 0], null];
 
-export const seedProjects: DashboardProjectItem[] = names.map(
+const scored: DashboardProjectItem[] = names.map(
   ([name, nickname, island, value, pct, hvh], i) => ({
     project_id: id(i + 1),
     name,
@@ -53,6 +54,35 @@ export const seedProjects: DashboardProjectItem[] = names.map(
     avg_rm: risk[i] ? 2.4 : null,
   }),
 );
+
+// The rest of the projects list mock (the chip on `/projects` counts it), as drafts with no
+// result, so the dashboard and the chip show the same number of projects.
+const scoredIds = new Set(scored.map((p) => p.project_id));
+const drafts: DashboardProjectItem[] = [...getProjectStore()]
+  .reverse()
+  .filter((p) => !scoredIds.has(p.id))
+  .map((p) => ({
+    project_id: p.id,
+    name: p.name,
+    nickname: p.nickname,
+    island_code: p.island_code,
+    island_other: p.island_other,
+    type_code: p.type_code,
+    type_other: p.type_other,
+    value_baht: p.value_baht,
+    progress_pct: p.progress_pct,
+    version_count: 1,
+    latest_version_id: id(1000 + Number(p.id.slice(-4))),
+    latest_version_no: 1,
+    latest_version_status: 'draft',
+    latest_version_scored_count: 0,
+    latest_version_indicator_total: 55,
+    latest_submitted_version_id: null,
+    h_vh_count: null,
+    avg_rm: null,
+  }));
+
+export const seedProjects: DashboardProjectItem[] = [...scored, ...drafts];
 
 export const seedSummary: DashboardSummary = {
   kpis: {
