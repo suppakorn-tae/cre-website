@@ -26,6 +26,7 @@ import (
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/httpserver"
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/log"
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/metrics"
+	"github.com/suppakorn-tae/cre-website/backend/internal/platform/secretenv"
 	"github.com/suppakorn-tae/cre-website/backend/internal/service/jobs"
 	"github.com/suppakorn-tae/cre-website/backend/internal/worker/export"
 	"github.com/suppakorn-tae/cre-website/backend/internal/worker/report"
@@ -46,6 +47,11 @@ func schedulerEnabled(get func(string) (string, bool)) bool {
 }
 
 func run() int {
+	// Secrets mounted as files (NAME_FILE) become NAME before anything reads them.
+	if err := secretenv.Load(secretenv.OS, secretenv.Names...); err != nil {
+		log.New(os.Stderr, "error").Error("cannot read secret files, exiting", "error", err.Error())
+		return 1
+	}
 	cfg, err := config.LoadWorker(os.LookupEnv)
 	if err != nil {
 		log.New(os.Stderr, "error").Error("invalid configuration, exiting", "error", err.Error())
@@ -79,10 +85,7 @@ func run() int {
 		return fail("unsafe database role, exiting", err)
 	}
 
-	valkeyURL := cfg.ValkeyAddr
-	if !strings.Contains(valkeyURL, "://") {
-		valkeyURL = "redis://" + valkeyURL
-	}
+	valkeyURL := cfg.ValkeyURL()
 	vk, err := valkey.New(valkeyURL)
 	if err != nil {
 		return fail("invalid VALKEY_ADDR, exiting", err)
@@ -101,7 +104,9 @@ func run() int {
 	hc := health.New(2 * time.Second)
 	hc.Add("db", pool.Ping)
 	hc.Add("valkey", vk.Check)
-	hc.Add("gotenberg", pdf.New(gotenbergURL).Ready)
+	// Gotenberg runs with basic auth when GOTENBERG_PASSWORD is set.
+	gotenbergAuth := pdf.WithBasicAuth(os.Getenv("GOTENBERG_USERNAME"), os.Getenv("GOTENBERG_PASSWORD"))
+	hc.Add("gotenberg", pdf.New(gotenbergURL, gotenbergAuth).Ready)
 
 	store, err := s3.New(s3.Config{
 		Endpoint: os.Getenv("S3_ENDPOINT"), Region: os.Getenv("S3_REGION"), Bucket: os.Getenv("S3_BUCKET"),
@@ -121,7 +126,7 @@ func run() int {
 
 	// One runner per job kind.
 	rt := runtime.New(jobs.New(pool, enq), srv, l)
-	rt.Register(jobs.KindReport, report.NewRunner(report.NewStore(pool), pdf.New(gotenbergURL), store,
+	rt.Register(jobs.KindReport, report.NewRunner(report.NewStore(pool), pdf.New(gotenbergURL, gotenbergAuth), store,
 		report.WithTimeout(cfg.ReportTimeout), report.WithLogger(l)))
 	rt.Register(jobs.KindExport, export.NewRunner(export.NewRepository(pool), store, export.WithTimeout(cfg.ExportTimeout)))
 	if err := rt.Start(ctx); err != nil {

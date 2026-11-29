@@ -19,10 +19,16 @@ import (
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5" // registers pgx5://
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 
+	"github.com/suppakorn-tae/cre-website/backend/internal/platform/secretenv"
 	"github.com/suppakorn-tae/cre-website/backend/migrations"
 )
 
 func main() {
+	// Secrets mounted as files (DATABASE_URL_FILE, APP_DB_PASSWORD_FILE).
+	if err := secretenv.Load(secretenv.OS, secretenv.Names...); err != nil {
+		slog.Error("cannot read secret files", "err", err)
+		os.Exit(1)
+	}
 	if err := runAll(os.Args[1:], os.Getenv("DATABASE_URL"), os.Getenv("APP_DB_PASSWORD")); err != nil {
 		slog.Error("migrate failed", "err", err)
 		os.Exit(1)

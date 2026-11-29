@@ -206,3 +206,32 @@ func TestRenderDoesNotFollowRedirects(t *testing.T) {
 		t.Fatal("the redirect was followed")
 	}
 }
+
+// With WithBasicAuth every request, render and health check, carries the
+// credentials; without it none does (ASVS V13.2.1).
+func TestBasicAuth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "worker" || p != "s3cret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte("%PDF-1.7"))
+	}))
+	defer srv.Close()
+
+	c := fastClient(srv.URL, pdf.WithBasicAuth("worker", "s3cret"))
+	if _, err := c.Render(context.Background(), []byte("<p>x</p>"), nil, pdf.Options{}); err != nil {
+		t.Fatalf("render with auth: %v", err)
+	}
+	if err := c.Ready(context.Background()); err != nil {
+		t.Fatalf("ready with auth: %v", err)
+	}
+	_, err := fastClient(srv.URL).Render(context.Background(), []byte("<p>x</p>"), nil, pdf.Options{})
+	if !errors.Is(err, pdf.ErrRender) {
+		t.Fatalf("render without auth: err = %v, want ErrRender", err)
+	}
+	if err := fastClient(srv.URL, pdf.WithBasicAuth("worker", "wrong")).Ready(context.Background()); err == nil {
+		t.Fatal("ready with a wrong password: want an error")
+	}
+}

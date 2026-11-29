@@ -22,6 +22,25 @@ func TestEnqueueValidation(t *testing.T) {
 	}
 }
 
+// The ACL user name must survive: asynq's own parser drops it, and the client
+// then signs in to the disabled default user (ASVS V13.2.1).
+func TestRedisOptKeepsTheUser(t *testing.T) {
+	ro, err := queue.RedisOpt("rediss://worker:p%40ss@valkey:6379/2") //nolint:gosec // G101: test fixture
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ro.Username != "worker" || ro.Password != "p@ss" || ro.Addr != "valkey:6379" || ro.DB != 2 {
+		t.Fatalf("got user %q password %q addr %q db %d", ro.Username, ro.Password, ro.Addr, ro.DB)
+	}
+	if ro.TLSConfig == nil || ro.TLSConfig.ServerName != "valkey" {
+		t.Fatalf("rediss must turn on TLS for valkey, got %+v", ro.TLSConfig)
+	}
+	ro, err = queue.RedisOpt("redis://valkey:6379")
+	if err != nil || ro.Username != "" || ro.Password != "" || ro.TLSConfig != nil {
+		t.Fatalf("no user: got %+v, %v", ro, err)
+	}
+}
+
 func TestNewServerValidation(t *testing.T) {
 	url := "redis://127.0.0.1:1/0"
 	cases := map[string]queue.ServerConfig{
