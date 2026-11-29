@@ -1,7 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { DonutChart, GAP, centreCount, donutArcs, drawnArc, shouldAnimate } from './DonutChart';
+import {
+  ACTIVE_STROKE,
+  DonutChart,
+  GAP,
+  MASK_STROKE,
+  RADIUS,
+  VIEW,
+  VIEW_PAD,
+  centreCount,
+  donutArcs,
+  drawnArc,
+  shouldAnimate,
+} from './DonutChart';
 
 const segments = [
   { key: 'a', value: 1, color: 'red' },
@@ -70,6 +82,21 @@ describe('motion', () => {
     const html = renderToStaticMarkup(<DonutChart segments={segments} label="x" centre="4" />);
     expect(html).toContain('<mask');
     expect(html).toContain('donutSweep');
+  });
+
+  it('never trims a grown arc: the mask region is the whole viewBox and wider than the arc', () => {
+    const html = renderToStaticMarkup(<DonutChart segments={segments} label="x" centre="4" />);
+    const mask = html.match(/<mask[^>]*>/)?.[0] ?? '';
+    // The default mask region (geometry box plus 10%) ends 3.2 units outside the radius,
+    // inside the grown arc's outer edge (ACTIVE_STROKE / 2 = 3.8), so it cut held arcs flat.
+    expect(mask).toContain('maskUnits="userSpaceOnUse"');
+    expect(mask).toContain(`x="${-VIEW_PAD}"`);
+    expect(mask).toContain(`y="${-VIEW_PAD}"`);
+    expect(mask).toContain(`width="${VIEW}"`);
+    expect(mask).toContain(`height="${VIEW}"`);
+    expect(MASK_STROKE).toBeGreaterThan(ACTIVE_STROKE);
+    // The grown arc still fits inside the viewBox.
+    expect(20 + RADIUS + ACTIVE_STROKE / 2).toBeLessThan(VIEW - VIEW_PAD);
   });
 
   it('counts up only a plain whole number', () => {

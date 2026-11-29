@@ -22,16 +22,18 @@ export type DonutSegmentDetail = { title: string; detail: string };
 export type DonutArc = DonutSegment & { length: number; offset: number };
 
 /** The ring has a circumference of 100, so a segment's length is its share in percent. */
-const RADIUS = 15.9155;
+export const RADIUS = 15.9155;
 const STROKE = 6;
 /** Stroke of an arc while it is hovered or focused (see `.donutArc[data-active]`). */
 export const ACTIVE_STROKE = 7.6;
+/** Stroke of the sweep mask: wider than the grown arc, so the mask never trims it. */
+export const MASK_STROKE = STROKE + 2;
 /** Keyboard focus ring: a card-coloured halo, then the ring, both outside the grown arc. */
 const HALO = 0.5;
 const RING = 1;
 /** The viewBox has room for the ring outside the radius, so it is never clipped. */
-const VIEW_PAD = 2;
-const VIEW = 40 + 2 * VIEW_PAD;
+export const VIEW_PAD = 2;
+export const VIEW = 40 + 2 * VIEW_PAD;
 /** Gap between neighbouring segments: about 2 degrees of the ring (100 = 360 degrees). */
 export const GAP = (2 / 360) * 100;
 
@@ -212,15 +214,25 @@ export function DonutChart({
               </g>
             );
           })()}
-        {/* A mask, not a paint: white means "show". It stays white in dark mode. */}
-        <mask id={maskId}>
+        {/* A mask, not a paint: white means "show". It stays white in dark mode. Its region is
+            the whole viewBox: the default (the ring's geometry plus 10%) is 3.2 units outside
+            the radius, less than half the grown stroke, so a held or hovered arc was cut flat
+            at its outer edge. */}
+        <mask
+          id={maskId}
+          maskUnits="userSpaceOnUse"
+          x={-VIEW_PAD}
+          y={-VIEW_PAD}
+          width={VIEW}
+          height={VIEW}
+        >
           <circle
             cx="20"
             cy="20"
             r={RADIUS}
             fill="none"
             stroke="white"
-            strokeWidth={STROKE + 2}
+            strokeWidth={MASK_STROKE}
             strokeDasharray="100 100"
             transform="rotate(-90 20 20)"
             className={moving ? styles.donutSweep : undefined}
