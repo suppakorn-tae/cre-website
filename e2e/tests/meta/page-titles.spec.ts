@@ -59,6 +59,7 @@ test('signed-in pages have titles with project and version context', async ({ pa
   await expectTitle(page, `${versionBase}/assess`, title(msg('assessment', 'meta.title'), v));
   await expectTitle(page, `${versionBase}/results`, title(msg('results', 'meta.title'), v));
   await expectTitle(page, '/account', title(msg('account', 'meta.title')));
+  await expectTitle(page, '/account/devices', title(msg('sessions', 'meta.title')));
 });
 
 test('admin pages have titles', async ({ page }) => {
