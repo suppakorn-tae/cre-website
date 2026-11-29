@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,7 +151,12 @@ func (s *Service) capDevices(ctx context.Context, accountID, keep string, list [
 		return
 	}
 	old := slices.Clone(list)
-	slices.SortStableFunc(old, func(a, b Info) int { return a.SignedInAt.Compare(b.SignedInAt) })
+	// Signed in longest ago first. Sign-in time has a resolution of one
+	// second, so a tie goes to the session used least recently, then by id,
+	// to make the choice the same on every call.
+	slices.SortFunc(old, func(a, b Info) int {
+		return cmp.Or(a.SignedInAt.Compare(b.SignedInAt), a.LastActive.Compare(b.LastActive), strings.Compare(a.ID, b.ID))
+	})
 	var ids []string
 	for _, i := range old {
 		if len(ids) == extra {
@@ -199,7 +205,8 @@ func (s *Service) touch(ctx context.Context, c claims, last int64) {
 	if ttl <= 0 {
 		return
 	}
-	if _, err := s.reg.SetXX(ctx, liveKey(c.Jti), []byte(strconv.FormatInt(now.Unix(), 10)), ttl); err != nil {
+	if _, err := s.reg.SetXX(ctx, liveKey(c.Jti), []byte(strconv.FormatInt(now.Unix(), 10)), ttl); err != nil && ctx.Err() == nil {
+		// Not when the client went away: a canceled request is not a fault.
 		slog.WarnContext(ctx, "session: could not move the idle deadline", "error", err)
 	}
 }
