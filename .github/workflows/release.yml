@@ -11,6 +11,9 @@ name: release
 #   - by hand: like a push to main. With dry_run, nothing is pushed or
 #     released: the images are built and the plan (tags, retag or build) is
 #     printed. Set version to rehearse a tag run.
+#   - every run: a CycloneDX SBOM of the third-party components (Go modules
+#     and the pnpm lockfile), kept as a workflow artifact and attached to the
+#     GitHub release (ASVS V15.1.2, docs/security/policies.md).
 # Deploys pin IMAGE_TAG to the digest (docs/runbooks/deploy.md).
 
 on:
@@ -185,16 +188,42 @@ jobs:
             }
           fi
 
+  # Software bill of materials of the source tree (ASVS V15.1.2). Syft reads
+  # backend/go.mod and go.sum and pnpm-lock.yaml, so it lists exactly what
+  # the images are built from. It runs on dry runs too.
+  sbom:
+    name: sbom
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: cre-sbom.cdx.json
+          artifact-name: cre-sbom.cdx.json
+          upload-release-assets: false
+      - name: Check the SBOM lists both ecosystems
+        run: |
+          for t in golang npm; do
+            n=$(jq --arg t "pkg:$t/" '[.components[]? | select(.purl // "" | startswith($t))] | length' cre-sbom.cdx.json)
+            echo "$t components: $n" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$n" -gt 0 ] || { echo "::error::the SBOM has no $t components"; exit 1; }
+          done
+
   github-release:
     name: github-release
-    needs: [meta, images]
+    needs: [meta, images, sbom]
     if: github.ref_type == 'tag' && needs.meta.outputs.push == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cre-sbom.cdx.json
       # Notes list the merged PRs (Conventional Commit titles) since the
-      # previous tag.
+      # previous tag. The SBOM goes with the release.
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -202,4 +231,4 @@ jobs:
         run: |
           args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes)
           case "$TAG" in *-*) args+=(--prerelease) ;; esac
-          gh release create "$TAG" "${args[@]}"
+          gh release create "$TAG" "${args[@]}" cre-sbom.cdx.json
