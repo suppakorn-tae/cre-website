@@ -90,3 +90,146 @@ Routine version bumps are off on purpose (CONTRIBUTING, "Dependabot PRs"). Apart
 
 * The Go toolchain and Node stay on versions their upstream still supports. Check both at the start of every milestone and before each release.
 * Docker base images (`golang`, `node`, `alpine`, `postgres`, `valkey`, `caddy`, `gotenberg`, `rustfs`) are checked once a month for a newer patch release, and updated within the time frames above when their advisories affect us.
+
+## Sign-in and sessions
+
+Covers ASVS V6.1.3, V6.3.4, V6.8.4, V7.1.1, V7.1.2, V7.1.3, V7.4.5 and V7.6.1 (Level 2). The checklist is [`asvs-l2.md`](asvs-l2.md).
+
+### Ways to sign in
+
+There are exactly two ways to sign in, and two ways to prove control of an e-mail address. [`TestRouteInventory`](../../backend/internal/securitytest/coverage_test.go) fails when a route exists that the contract and the security tests do not know, so no other way can appear unnoticed.
+
+| Pathway | Routes | What it proves | Controls |
+| --- | --- | --- | --- |
+| Password | `POST /auth/login` | Something the user knows | Argon2id, rate limits per IP and per e-mail, the same answer for every failure ([Anti-automation](#anti-automation)) |
+| Google | `POST /auth/google/start`, `GET /auth/google/callback` | A Google session for a verified e-mail | Code flow with PKCE, `state` bound to this browser, `nonce`, ID token checked (signature, `iss`, `aud`, `exp`), rate limit per IP |
+| Sign-up code | `POST /auth/register/start`, `/verify`, `/resend` | Control of the e-mail at sign-up | 6-digit code, Argon2id hash, 10 minutes, 5 tries, rate limits |
+| Reset code | `POST /auth/password/forgot`, `/reset` | Control of the e-mail to set a new password | As the sign-up code; ends every session |
+
+All four end in the same session token, so every signed-in request gets the same checks whichever way the user came in. The app has no second factor (see the open fail V6.3.3 in [`asvs-l2.md`](asvs-l2.md)).
+
+**Google strength (V6.8.4).** The app asks Google for no particular `acr`, `amr` or `auth_time`. It treats a Google sign-in as one factor, the same as a password, and no function needs more. Deleting a Google-only account needs a fresh Google sign-in from the last 5 minutes (`ReauthTTL`).
+
+### Session lifetime
+
+| Setting | Default | Env |
+| --- | --- | --- |
+| Absolute lifetime, normal sign-in | 12 hours; the cookie also ends when the browser closes | `SESSION_TTL` |
+| Absolute lifetime, "keep me logged in" | 30 days | `REMEMBER_TTL` |
+| Inactivity timeout | None | none |
+| Sessions per account | No limit | none |
+
+* The lifetime is absolute: using a session never extends it ([`TestUseDoesNotExtendTheSession`](../../backend/internal/service/session/session_test.go)). A new sign-in, a password change and a change of sign-in method give a new token.
+* **Deviation from NIST SP 800-63B (V7.1.1).** 800-63B (revision 3, section 4) asks AAL1 to re-authenticate at least every 30 days whatever the activity, with no inactivity limit, and AAL2 every 12 hours and after 30 minutes of inactivity. The app's sign-in is single-factor (AAL1), and both defaults are within the AAL1 limit. The app has no inactivity timeout: architecture decisions v2.13 fixed the lifetime at 12 h / 30 d and no more. Adding one is the open fail V7.3.1.
+* **Parallel sessions (V7.1.2).** An account may be signed in on any number of devices. Each sign-in has its own token. Log out ends only that one. A password change, a reset, a change of sign-in method, deactivation and deletion end all of them (the session version, [architecture decisions][decisions-sessions]).
+* **Google and our session (V7.1.3, V7.6.1).** Google is used only at the moment of sign-in. Our session does not follow Google's: signing out of Google does not end it, and our log out does not sign the user out of Google. Neither side is told about the other's session, and there is no single sign-on or back-channel logout.
+* **Ending sessions as an admin (V7.4.5).** Deactivating a user ends all of that user's sessions at once. Reactivation does not bring them back. To end every session of every user, replace `SESSION_SECRET` and restart the api: every token in use stops verifying.
+
+## Business limits
+
+Covers ASVS V2.1.2, V2.1.3 and V2.3.2 (Level 2).
+
+| Limit | Scope | Default | Where set | Test |
+| --- | --- | --- | --- | --- |
+| Live projects | per account | 3 | `MAX_PROJECTS_PER_USER` (BR-27) | `TestParallelCreatesNeverPassTheLimit` |
+| Live versions | per project | 10 | `MAX_VERSIONS_PER_PROJECT` (BR-27) | `TestParallelVersionCreatesNeverPassTheLimit` |
+| Report requests | per account | 10 per 10 minutes | `RL_REPORT_REQUEST` | `TestRateLimitOnReportRequests` |
+| Sign-in, sign-up and reset requests | per IP and per e-mail | see [Rate limits](#rate-limits) | `RL_*` | `TestRateLimitsOnPublicAuthRoutes` |
+| Request body | per request | 16 KiB (auth, account) to 1 MiB (projects) | code | handler tests |
+| Request time | per request | 30 seconds | `REQUEST_TIMEOUT` | `TestTimeoutReturns504` |
+| Report jobs running | whole app | per worker queue | `WORKER_REPORTS_CONCURRENCY`, `REPORT_TIMEOUT` (5 minutes) | `TestLoadWorkerJobLimits` |
+| Research exports running | whole app, admins only | per worker queue | `WORKER_EXPORTS_CONCURRENCY`, `EXPORT_TIMEOUT` (25 minutes) | `TestLoadWorkerJobLimits` |
+
+Rules that tie fields together (V2.1.2) are in the requirements: the project fields table (end date after start date, "other" island or type needs a name), BR-10 and BR-11 (only the latest version can change), BR-19 (a strategy only for an H or VH result) and BR-24. The OpenAPI contract carries the per-field rules.
+
+## Costly functions
+
+Covers ASVS V15.1.3 and V15.2.2 (Level 2).
+
+| Function | Why it is costly | How availability is kept |
+| --- | --- | --- |
+| PDF report | Chromium render in Gotenberg | Asynchronous job on the `reports` queue, so the request returns 202 at once. Per-account rate limit. One current PDF per version is reused while its inputs are unchanged. `REPORT_TIMEOUT` per job. |
+| Research export (ZIP) | Reads every project | Admins only. Asynchronous on its own `exports` queue with `EXPORT_TIMEOUT`. The ZIP lives 7 days. |
+| Sign-in, sign-up, reset, password change | Argon2id (19 MiB, two passes) per attempt | Rate limits per IP, e-mail or account, so one client cannot queue up hash work. |
+| Dashboard, compare, trend | Reads all of a user's results | Only the caller's own rows. Results are stored at submit and never recalculated on read. |
+
+No request waits for a job. A request that takes longer than `REQUEST_TIMEOUT` gets 504 before Caddy or the browser give up. Stuck and stale jobs are failed by the sweeper (`JOB_STUCK_MARGIN`, `JOB_QUEUED_MAX_AGE`).
+
+## Data classification
+
+Covers ASVS V14.1.1, V14.1.2 and V14.2.4 (Level 2).
+
+| Level | Data | Stored | Protection |
+| --- | --- | --- | --- |
+| **Secret** | Passwords, sign-up and reset codes | Argon2id hash only (Postgres, Valkey) | Never logged ([`TestLogsCarryNoSecretsOrPersonalData`](../../backend/internal/securitytest/asvs_l2_test.go)), never returned. Codes live 10 minutes. |
+| **Secret** | Session tokens, CSRF token, Google `state`, `nonce` and PKCE verifier | Cookies; Valkey keeps only a SHA-256 hash of a revoked token | `HttpOnly` (except the CSRF token, by design), `Secure`, `__Host-`. Never logged. The session JWT payload is only encoded, so it holds only the account id, the session version, the expiry and a random id. |
+| **Secret** | Server keys: `SESSION_SECRET`, database, S3, SMTP and Google client secrets | Env file on the host | See [Keys and cryptography](#keys-and-cryptography). |
+| **Personal** | E-mail address, Google subject id | Postgres | Owner and admins only. Removed when the account is deleted (BR-13). Not in logs or in the research export (BR-14). |
+| **Personal (pseudonymous)** | Account id, pseudonym, organisation, client IP | Postgres; the IP in logs and the audit log | The export uses the pseudonym only. Logs name the account by id, never by e-mail. |
+| **Confidential** | Projects, versions, answers, results, reports | Postgres, S3 (PDF) | Owner only; admins see counts only (BR-21). Soft delete keeps the data for research (BR-12). Downloads are `no-store` attachments. |
+| **Internal** | Admin settings, advice, thresholds, audit log | Postgres | Admins only. The audit log is append-only. |
+| **Public** | Catalogue, islands, project types | Postgres | Signed-in users. |
+
+All traffic from the browser is TLS (HSTS). Postgres and object storage are not encrypted at rest by the app (see the open fails V12.3.1 and V13.3.1). Retention: accounts until deleted, project data kept (BR-12, BR-13), exports 7 days, codes 10 minutes. Logs are described under [Log inventory](#log-inventory).
+
+## Keys and cryptography
+
+Covers ASVS V11.1.1 and V11.1.2 (Level 2).
+
+### Inventory
+
+| Key or algorithm | Used for | Where it lives | Who holds it | May not be used for |
+| --- | --- | --- | --- | --- |
+| `SESSION_SECRET` (at least 32 bytes), HMAC-SHA256 | Signing session tokens | Env of the api | api only | Anything else. No other token is signed with it. |
+| Argon2id (m=19 MiB, t=2, p=1, 16-byte salt) | Passwords, sign-up and reset codes | Parameters stored in each hash | api | |
+| SHA-256 | Revoked-token keys in Valkey | | api | Password or code storage |
+| Google's RSA keys (RS256), from Google's JWKS | Verifying Google ID tokens | Fetched and cached by the api | Google | |
+| `GOOGLE_CLIENT_SECRET` | The token request to Google | Env of the api | api | |
+| CSPRNG (`crypto/rand`, Web Crypto) | Token ids, CSRF tokens, CSP nonces, `state`, `nonce`, PKCE, salts, codes, pseudonyms | | | |
+| TLS certificates (Let's Encrypt, ACME) | HTTPS for the site | Caddy's data volume | Caddy | |
+| Database, S3 and SMTP credentials | Service access | Env file of the host, per container | The container that needs it | |
+
+The app does no encryption of its own: no AES, no RSA signing, no key pairs.
+
+### Key management
+
+* **Create:** `deploy/init-env.sh` makes every secret from the system CSPRNG on the host. Nothing is a default value ([`init_env_test.sh`](../../deploy/test/init_env_test.sh)).
+* **Store and share:** secrets stay in the host env file, which only root can read. Each container gets only the variables it needs ([`compose.yaml`](../../deploy/compose/compose.yaml)). A shared secret is held by at most two parties (the api and the service it calls). There is no vault yet (open fail V13.3.1).
+* **Rotate:** `SESSION_SECRET` when someone who knew it leaves or when it may have leaked. Rotating it signs every user out. Database, S3 and SMTP credentials and the Google client secret: rotate at the provider, update the env file, restart. There is no fixed period; rotation follows a leak or a change of people, as NIST SP 800-57 allows for symmetric keys whose exposure is limited.
+* **Destroy:** remove the value from the env file and from the provider, and restart.
+* **Agility:** the Argon2id parameters are read from each stored hash, so they can be raised without a migration (old hashes keep working). Changing the session algorithm is a code change that signs everyone out.
+
+## Log inventory
+
+Covers ASVS V16.1.1, V16.2.3 and V16.2.5 (Level 2).
+
+| Layer | What is logged | Format | Where it goes | Kept |
+| --- | --- | --- | --- | --- |
+| api | One line per request: time, request id, method, path (no query string), status, duration, client IP, account id when signed in. Errors with their cause. Panics with the stack. | JSON (`log/slog`), UTC time with offset | stdout of the container | As long as Docker keeps the container log (until the container is recreated); no rotation is configured |
+| worker | Job failures and clean-up, with the job id | JSON (`log/slog`) | stdout of the container | As above |
+| Caddy | Its own start-up and certificate messages (no access log) | JSON | stdout of the container | As above |
+| Audit log | Every admin action (BR-20): admin id, action, target, old and new value, request id, client IP | Postgres table `audit_log`, append-only for the app role | Postgres, and its backups | With the database |
+
+* **Never logged:** passwords, sign-up and reset codes, session and CSRF tokens, e-mail addresses, request bodies, query strings. [`TestLogsCarryNoSecretsOrPersonalData`](../../backend/internal/securitytest/asvs_l2_test.go) runs a whole sign-up, sign-in, change, reset and log out at debug level and checks this.
+* **Security events:** every authentication and authorisation outcome is on the request line through its path and status (401, 403, 404, 422, 429). The audit log holds admin actions.
+* **Access:** container logs can be read only by root on the host (`docker logs`). The audit log can be read only by admins, through `/admin/audit-log`.
+* **No other destination:** the apps write only to stdout. Shipping logs to a separate system is the open fail V16.4.3.
+
+## Communication
+
+Covers ASVS V13.1.1 and V13.2.4 (Level 2). Networks are in [architecture decisions][decisions-network].
+
+| From | To | Protocol | Why |
+| --- | --- | --- | --- |
+| Browser | Caddy | HTTPS (HSTS) | Every page and api call. The browser talks to no other host, except the top-level redirect to Google at sign-in. |
+| Caddy | web, api | HTTP on `private-net` | Reverse proxy |
+| api | Google (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`) | HTTPS on `egress-net` | Sign-in with Google |
+| api | Brevo SMTP relay | SMTP with STARTTLS required on `egress-net` | Sign-up and reset codes |
+| api, worker | Postgres, Valkey, RustFS (S3) | TCP on `private-net` | Data, queue and short-lived state, report files |
+| worker | Gotenberg | HTTP on `private-net` | PDF rendering |
+| backup (optional) | Off-site S3 bucket | HTTPS on `egress-net` | Backups |
+
+No user can make the backend connect to a place of their choice: every destination comes from configuration, and no request field becomes a URL or a host. Only the api and the optional backup are on `egress-net`; the worker, web and Gotenberg cannot reach the internet ([`compose_test.sh`](../../deploy/test/compose_test.sh) checks it).
+
+[decisions-sessions]: ../specs/architecture/cre-architecture-decisions.md#accounts-sign-in-sessions
+[decisions-network]: ../specs/architecture/cre-architecture-decisions.md#networking--routing

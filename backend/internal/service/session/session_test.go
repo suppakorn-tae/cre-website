@@ -300,6 +300,35 @@ func TestExpiryAndLifetimes(t *testing.T) {
 	}
 }
 
+// The lifetime is absolute (ASVS V7.3.2): a token used every few minutes
+// still ends exactly at its exp, because nothing slides or renews it. Only a
+// new sign-in gives a new token.
+func TestUseDoesNotExtendTheSession(t *testing.T) {
+	svc, _ := setup(t)
+	base := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		remember bool
+		ttl      time.Duration
+	}{{false, 12 * time.Hour}, {true, 30 * 24 * time.Hour}} {
+		svc.now = func() time.Time { return base }
+		tok, exp := svc.Issue("a1", 1, c.remember)
+		for at := time.Duration(0); at < c.ttl; at += 10 * time.Minute {
+			svc.now = func() time.Time { return base.Add(at) }
+			p, err := svc.Authenticate(context.Background(), tok)
+			if err != nil {
+				t.Fatalf("remember=%v at %v: %v", c.remember, at, err)
+			}
+			if !p.Expires.Equal(exp) {
+				t.Fatalf("remember=%v at %v: expiry moved from %v to %v", c.remember, at, exp, p.Expires)
+			}
+		}
+		svc.now = func() time.Time { return base.Add(c.ttl) }
+		if _, err := svc.Authenticate(context.Background(), tok); !errors.Is(err, ErrExpired) {
+			t.Fatalf("remember=%v at the absolute limit: %v, want ErrExpired", c.remember, err)
+		}
+	}
+}
+
 func TestShortSecretRejected(t *testing.T) {
 	if _, err := New(Config{Secret: []byte("short")}, &fakeStore{}, &fakeCache{}); err == nil {
 		t.Fatal("want error")
