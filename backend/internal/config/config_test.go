@@ -281,3 +281,38 @@ func TestRequireAppRole(t *testing.T) {
 		}
 	}
 }
+
+func TestValkeyURL(t *testing.T) {
+	for _, tc := range []struct { //nolint:gosec // G101: test fixtures, not real credentials
+		name string
+		vars map[string]string
+		want string
+	}{
+		{"no auth", map[string]string{}, "redis://valkey:6379"},
+		{"acl user", map[string]string{"VALKEY_USERNAME": "api", "VALKEY_PASSWORD": "p@ss/w:rd"}, "redis://api:p%40ss%2Fw%3Ard@valkey:6379"},
+		{"password only", map[string]string{"VALKEY_PASSWORD": "pw"}, "redis://:pw@valkey:6379"},
+		{"url kept", map[string]string{"VALKEY_ADDR": "redis://valkey:6379/2", "VALKEY_USERNAME": "w", "VALKEY_PASSWORD": "pw"}, "redis://w:pw@valkey:6379/2"},
+		{"url with its own user kept", map[string]string{"VALKEY_ADDR": "rediss://u:p@host:6380/0"}, "rediss://u:p@host:6380/0"}, //nolint:gosec // G101: test fixture
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vars := map[string]string{"DATABASE_URL": "p", "VALKEY_ADDR": "valkey:6379", "APP_ENV": "development"}
+			for k, v := range tc.vars {
+				vars[k] = v
+			}
+			c, err := LoadWorker(env(vars))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := c.ValkeyURL(); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValkeyUsernameNeedsPassword(t *testing.T) {
+	_, err := LoadWorker(env(map[string]string{"DATABASE_URL": "p", "VALKEY_ADDR": "v:1", "VALKEY_USERNAME": "worker"}))
+	if err == nil || !strings.Contains(err.Error(), "VALKEY_PASSWORD is required") {
+		t.Fatalf("want a VALKEY_PASSWORD error, got %v", err)
+	}
+}

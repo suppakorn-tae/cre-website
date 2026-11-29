@@ -10,11 +10,11 @@ The rules ASVS asks us to write down are in [`policies.md`](policies.md). The To
 
 | Status | Rows |
 | --- | ---: |
-| Pass | 122 |
-| &nbsp;&nbsp;of which Pass (code and test) | 100 |
+| Pass | 125 |
+| &nbsp;&nbsp;of which Pass (code and test) | 103 |
 | &nbsp;&nbsp;of which Pass (absence) | 8 |
 | &nbsp;&nbsp;of which Pass (review) | 14 |
-| Fail | 9 |
+| Fail | 6 |
 | N/A | 52 |
 | **Total** | **183** |
 
@@ -29,9 +29,6 @@ Each one needs a product or infra decision, so it is not fixed here. Each has a 
 | V7.5.2 | Users cannot see or end their other sessions | Needs a session store, contract operations and a screen |
 | V12.3.1 | Plain text between containers on the private network | Internal TLS changes `compose.yaml` (not editable from a feature branch) |
 | V12.3.3 | Plain HTTP between internal web services | As V12.3.1 |
-| V13.2.1 | Valkey and Gotenberg take no authentication; static service passwords | Infra: `compose.yaml` and the deploy runbook |
-| V13.2.2 | The app uses the RustFS root keys; Valkey has no ACL | Infra, as V13.2.1 |
-| V13.3.1 | No secrets vault; secrets in a root-only env file | Infra decision: choose and run a vault |
 | V16.4.3 | Logs stay on the app host | Infra and cost decision: a log service or a second host |
 
 ### Fixed in this issue (IO-287)
@@ -49,6 +46,7 @@ Each fix is its own PR, with a comment on IO-287.
 | V3.4.6, V4.1.2, V13.4.4, V14.3.2 | Caddy: `frame-ancestors` on every response, HTTPS redirect for pages only, no TRACE, `no-store` on the api | [#322][pr322] |
 | V15.1.2 | Every release run builds a CycloneDX SBOM and attaches it to the release | [#323][pr323] |
 | V16.2.1 | The request log line names the signed-in account | [#324][pr324] |
+| V13.2.1, V13.2.2, V13.3.1 | Valkey ACL users per service, Gotenberg basic auth, a least-privilege RustFS user for the app; secrets as files, never in a container's configured environment | [#341][pr341] |
 | V7.5.1 | Linking and unlinking Google ask for the current password (Tae approved on IO-287); the check is logged | this change |
 | V2.1.3, V6.1.3, V7.1.x, V11.1.x, V13.1.1, V14.1.x, V15.1.3, V16.1.1 | Sign-in and sessions, business limits, costly functions, data classification, keys, log inventory and communication written down in [`policies.md`](policies.md) | this change |
 
@@ -262,13 +260,13 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 | ID | Requirement (paraphrase) | Status | Evidence |
 | --- | --- | --- | --- |
 | V13.1.1 | All communication needs are documented, including external services | Pass | [policies.md, Communication][policies-comm] (added in this change) and [architecture decisions][decisions-network]. |
-| V13.2.1 | Backend components authenticate to each other with individual accounts, not unchanging shared passwords | Fail | Valkey and Gotenberg take no authentication; Postgres, RustFS and SMTP use static passwords or keys. Isolation comes only from the internal network. Adding Valkey auth or per-service credentials changes `compose.yaml` and the deploy runbook: an infra decision. Comment on IO-287. |
-| V13.2.2 | Backend connections use least-privilege accounts | Fail | Postgres is least privilege: the api and worker use `cre_app`, which cannot change `audit_log` (`approle_test.go`, [deploy runbook][deploy-roles]). But the app uses the RustFS root keys and Valkey has no ACL, so a compromised api has full control of both. Same infra decision as V13.2.1. Comment on IO-287. |
+| V13.2.1 | Backend components authenticate to each other with individual accounts, not unchanging shared passwords | Pass | Every backend service now needs a sign-in, with an account of its own. Valkey has no anonymous user; the api and the worker sign in as `api` and `worker` ([valkey-start.sh][valkey-start]). Gotenberg's render routes need basic auth (`TestBasicAuth` in [pdf_test.go][pdf-test], [gotenberg-start.sh][gotenberg-start]). The api and worker use the RustFS user `cre-app`, the mirror job `cre-mirror`, and Postgres `cre_app`. The internal passwords are random, made by the `keys` service and changed with `keys rotate` ([deploy runbook, Secrets][deploy-secrets]). [keys_test.sh][keys-test] and [compose_test.sh][compose-test] check them. The SMTP relay and Google use the provider's credentials. Run on the stack on 29 Nov 2026: anonymous `PING` answers `NOAUTH`, and Gotenberg answers 401 without the password. |
+| V13.2.2 | Backend connections use least-privilege accounts | Pass | Postgres: the api and worker use `cre_app`, which cannot change `audit_log` (`approle_test.go`, [deploy runbook][deploy-roles]). Valkey: neither user may run admin or dangerous commands (`CONFIG`, `FLUSHALL`, `KEYS`, `DEBUG`...), and `worker` may touch only the job queue keys (`asynq:*`), not sessions or codes ([valkey-start.sh][valkey-start], [keys_test.sh][keys-test]). RustFS: `cre-app` may only read, write and delete objects under `reports/` and `exports/` and list the app bucket; it cannot make buckets or use the admin API. `s3-init` checks this at every start ([s3-init.sh][s3-init]). The root key reaches only rustfs and `s3-init` ([compose_test.sh][compose-test]). The api's Valkey user still covers every key outside the queue, because it owns all of them. |
 | V13.2.3 | Service credentials are not defaults | Pass | `deploy/init-env.sh` makes every secret at random and refuses an env file with a missing or placeholder secret ([init_env_test.sh][init-env-test]); `compose.yaml` stops when `APP_DB_PASSWORD` is unset. |
 | V13.2.4 | An allow list defines the external systems the app may reach | Pass | Only the api (and the optional backup) are on `egress-net`; every other service is on the internal-only `private-net` ([architecture decisions][decisions-network]). [compose_test.sh][compose-test] renders the stacks and fails if another service reaches `egress-net`, if `private-net` is not internal, or if anything but Caddy publishes a port. The api reaches only the hosts in its config. |
 | V13.2.5 | The server is configured with an allow list of where it may send requests or load files | Pass | Same as V13.2.4: destinations come only from configuration, and the network rules checked by [compose_test.sh][compose-test] limit who can reach the internet. |
-| V13.3.1 | A secrets manager (vault) creates, stores and rotates backend secrets | Fail | Secrets live in a root-only env file on the host (mode 600, checked by `init-env.sh --check`); none are in the source or the images. There is no vault: choosing and running one is an infra decision. Comment on IO-287. |
-| V13.3.2 | Access to secrets follows least privilege | Pass (review) | Each container gets only its own variables ([compose.yaml][compose]): the worker has no `SESSION_SECRET`, SMTP or Google secrets, only `migrate` gets the owner database URL, and the env file is root-only. The shared RustFS root key is V13.2.2. No test checks which variables each container gets. |
+| V13.3.1 | A secrets manager (vault) creates, stores and rotates backend secrets | Pass (review) | A file-based store, not a vault server: on one host a vault would only move the same root-only secret to another place. **Create:** `init-env.sh` makes every secret in `.env.prod`, and the `keys` service makes the internal ones. **Store:** both are readable only by root, and neither is in git or in an image. **Control access:** compose gives each service only its own secrets, as files (mode 0400, owned by the service's user), never as environment variables, so `docker inspect` shows none ([compose_test.sh][compose-test]). **Rotate and destroy:** the steps are in the [deploy runbook][deploy-secrets] and in [incident.md][incident-rotate]. What it does not give: encryption beyond the host disk, an audit trail of who read a secret, or one store for several hosts. A vault (or an HSM at Level 3) is the next step if the app moves to more than one host. |
+| V13.3.2 | Access to secrets follows least privilege | Pass | Each container gets only its own secret files ([compose.yaml][compose]): the worker has no session, SMTP or Google secrets, only `migrate` gets the owner database URL, only rustfs and `s3-init` get the RustFS root key, and each service mounts only its own folder of the `keys` volume. [compose_test.sh][compose-test] checks the list for each service in the dev, e2e and production stacks. |
 | V13.4.2 | Debug modes are off in production | Pass (absence) | `APP_ENV` defaults to `production`, the web image is a production Next.js build, and the `(dev)` pages answer 404 in production ([(dev)/layout.tsx][dev-layout]). Check: `grep -rn "net/http/pprof" backend --include=*.go` finds nothing. |
 | V13.4.3 | No directory listings | Pass | Caddy has no `file_server`; `caddyfile_test.sh` checks it ([caddyfile_test.sh][caddy-test], added in [#322][pr322]). |
 | V13.4.4 | HTTP TRACE is not supported in production | Pass | Caddy answers `TRACE` and `TRACK` with 405. Before, they reached the apps: fixed in [#322][pr322] (checked in [caddyfile_test.sh][caddy-test]). |
@@ -337,7 +335,7 @@ A row marked "fixed in #n" passes once that PR is merged. Integration tests (`_i
 ## Gaps
 
 * **Open fails:** the nine rows in [Open fails](#open-fails). Most are infra: TLS, authentication and least privilege between the containers, a secrets vault and off-host logs. They share one fix (an infra issue that changes `compose.yaml`).
-* **Pass (review) without a test:** V1.1.1, V1.3.9, V4.2.1, V11.2.1, V11.2.2, V11.2.3, V12.1.2, V13.3.2, V15.2.3, V15.3.6, V15.3.7, V16.2.3, V16.4.1, V16.4.2. They are met by design or configuration, but nothing in CI would notice a regression.
+* **Pass (review) without a test:** V1.1.1, V1.3.9, V4.2.1, V11.2.1, V11.2.2, V11.2.3, V12.1.2, V13.3.1, V15.2.3, V15.3.6, V15.3.7, V16.2.3, V16.4.1, V16.4.2. They are met by design or configuration, but nothing in CI would notice a regression.
 * **Not covered by any scan:** request smuggling (V4.2.1), TLS settings (V12.1.2) and the production Caddyfile in front of the real stack. The ZAP baseline scan runs against the e2e stack, which uses the dev Caddyfile.
 * **npm has no CI vulnerability gate** like `govulncheck` (unchanged from Level 1). The SBOM from [#323][pr323] could feed one.
 
@@ -409,6 +407,12 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [caddy-test]: ../../deploy/test/caddyfile_test.sh
 [compose]: ../../deploy/compose/compose.yaml
 [compose-test]: ../../deploy/test/compose_test.sh
+[keys-test]: ../../deploy/test/keys_test.sh
+[valkey-start]: ../../deploy/compose/init/valkey-start.sh
+[gotenberg-start]: ../../deploy/compose/init/gotenberg-start.sh
+[s3-init]: ../../deploy/compose/init/s3-init.sh
+[deploy-secrets]: ../runbooks/deploy.md#where-secrets-live
+[incident-rotate]: ../runbooks/incident.md#4-rotate-secrets
 [deploy-clock]: ../runbooks/deploy.md#clock
 [incident]: ../runbooks/incident.md
 [login-test]: ../../backend/internal/service/auth/login_test.go
@@ -437,5 +441,6 @@ Not added here, as IO-287 asks. Today the `zap` job in [ci-e2e.yml](../../.githu
 [pr319]: https://github.com/suppakorn-tae/cre-website/pull/319
 [pr322]: https://github.com/suppakorn-tae/cre-website/pull/322
 [pr323]: https://github.com/suppakorn-tae/cre-website/pull/323
+[pr341]: https://github.com/suppakorn-tae/cre-website/pull/341
 [pr324]: https://github.com/suppakorn-tae/cre-website/pull/324
 [pr327]: https://github.com/suppakorn-tae/cre-website/pull/327

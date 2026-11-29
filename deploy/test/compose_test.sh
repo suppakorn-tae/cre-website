@@ -7,6 +7,13 @@
 # only Caddy publishes ports (80 and 443) and sits on public-net, private-net
 # is internal, only api and backup reach egress-net, and no service runs
 # privileged or on the host network. Without docker it skips, except in CI.
+#
+# Secrets and service accounts (ASVS V13.2.1, V13.2.2, V13.3.1, V13.3.2): no
+# secret is in a container's environment, each service gets only its own
+# compose secrets (files, mode 0400) and only its own folder of the `keys`
+# volume, the RustFS root key reaches only rustfs and s3-init, the api and
+# worker sign in to Valkey as their own users, and Valkey and Gotenberg start
+# through the wrappers that turn on their authentication.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 compose="$here/../compose"
@@ -80,22 +87,122 @@ check_stack() {
   eq "private-net is internal" '.networks["private-net"].internal // false' true
   eq "only caddy is on public-net" "$(on public-net)" caddy
   eq "only $egress on egress-net" "$(on egress-net)" "$egress"
-  eq "every service is on private-net" \
-    '[.services | to_entries[] | select((.value.networks // {} | has("private-net")) | not) | .key] | join(",")' ""
+  # keys makes files in a volume and needs no network at all.
+  eq "keys has no network" '.services.keys.network_mode // ""' none
+  eq "every other service is on private-net" \
+    '[.services | to_entries[] | select(.key != "keys") | select((.value.networks // {} | has("private-net")) | not) | .key] | join(",")' ""
   eq "no host network" \
-    '[.services | to_entries[] | select(.value.network_mode != null) | .key] | join(",")' ""
+    '[.services | to_entries[] | select(.value.network_mode != null and .value.network_mode != "none") | .key] | join(",")' ""
   eq "no privileged service" \
     '[.services | to_entries[] | select(.value.privileged == true) | .key] | join(",")' ""
 }
 
+# Names that hold a secret. None may be in a container's environment; the
+# services get NAME_FILE instead.
+secret_vars='["SESSION_SECRET","DATABASE_URL","MIGRATE_DATABASE_URL","POSTGRES_PASSWORD",
+"APP_DB_PASSWORD","SMTP_PASSWORD","GOOGLE_CLIENT_SECRET","S3_ACCESS_KEY","S3_SECRET_KEY",
+"VALKEY_PASSWORD","GOTENBERG_PASSWORD","GOTENBERG_API_BASIC_AUTH_PASSWORD",
+"RUSTFS_ACCESS_KEY","RUSTFS_SECRET_KEY","BACKUP_S3_KEY","BACKUP_S3_SECRET",
+"BACKUP_LOCK_S3_KEY","BACKUP_LOCK_S3_SECRET","BACKUP_CIPHER_PASS"]'
+
+# secrets_of <service>: its compose secrets, sorted, comma-joined.
+secrets_of() {
+  printf '[.services["%s"].secrets // [] | .[].source] | sort | join(",")' "$1"
+}
+
+# The jq filters use $s as a jq variable, not a shell one.
+# shellcheck disable=SC2016
+check_secrets() {
+  stack=$1 backup=$2
+  eq "no secret variable in any environment" \
+    "[.services | to_entries[] | .key as \$s | (.value.environment // {} | keys[]) as \$k
+      | select($secret_vars | index(\$k)) | \"\(\$s).\(\$k)\"] | join(\",\")" ""
+  eq "api secrets" "$(secrets_of api)" database_url,google_client_secret,session_secret,smtp_password
+  eq "worker secrets" "$(secrets_of worker)" database_url
+  eq "migrate secrets" "$(secrets_of migrate)" app_db_password,migrate_database_url
+  eq "db secrets" "$(secrets_of db)" postgres_password
+  eq "rustfs secrets" "$(secrets_of rustfs)" s3_root_access_key,s3_root_secret_key
+  eq "s3-init secrets" "$(secrets_of s3-init)" s3_root_access_key,s3_root_secret_key
+  if [ "$backup" = 1 ]; then
+    eq "backup secrets" "$(secrets_of backup)" \
+      backup_cipher_pass,backup_lock_s3_key,backup_lock_s3_secret,backup_s3_key,backup_s3_secret
+  fi
+  eq "only rustfs and s3-init get the root key" \
+    '[.services | to_entries[] | select([.value.secrets // [] | .[].source] | index("s3_root_secret_key")) | .key] | sort | join(",")' \
+    rustfs,s3-init
+  eq "every secret file is mode 0400" \
+    '[.services | to_entries[] | .key as $s | .value.secrets // [] | .[] | select(.mode != "0400") | "\($s).\(.source)"] | join(",")' ""
+  # The keys volume: the keys service mounts all of it, every other user only
+  # its own folder, read only.
+  eq "keys volume folders" \
+    '[.services | to_entries[] | .key as $s | .value.volumes // [] | .[] | select(.source == "keys")
+      | "\($s)=\(.volume.subpath // "ALL")\(if .read_only then "" else ":rw" end)"] | sort | join(",")' \
+    "$(if [ "$backup" = 1 ]; then printf 'api=api,backup=backup,'; else printf 'api=api,'; fi)gotenberg=gotenberg,keys=ALL:rw,s3-init=s3-init,valkey=valkey,worker=worker"
+  eq "api valkey user" '.services.api.environment.VALKEY_USERNAME' api
+  eq "worker valkey user" '.services.worker.environment.VALKEY_USERNAME' worker
+  eq "valkey starts with its acl" '.services.valkey.entrypoint | join(" ")' "tini -- /bin/sh /opt/cre/valkey-start.sh"
+  eq "gotenberg starts with basic auth" '.services.gotenberg.entrypoint | join(" ")' \
+    "/usr/bin/tini -- /bin/sh /opt/cre/gotenberg-start.sh"
+  # The Go binaries read only the NAME_FILE variables listed in secretenv.Names;
+  # any other one would leave NAME empty at run time.
+  names=$(sed -n '/^var Names = \[\]string{/,/^}/p' "$here/../../backend/internal/platform/secretenv/secretenv.go" |
+    grep -o '"[A-Z0-9_]*"' | tr -d '"' | sort | tr '\n' ' ')
+  for svc in api worker migrate; do
+    missing=
+    for v in $(jq -r ".services[\"$svc\"].environment // {} | keys[] | select(endswith(\"_FILE\"))" "$work/$stack.json"); do
+      case " $names" in *" ${v%_FILE} "*) ;; *) missing="$missing ${v%_FILE}" ;; esac
+    done
+    if [ -z "$missing" ]; then ok "$stack: $svc reads every secret file it gets"; else
+      fail "$stack: $svc gets NAME_FILE for names not in secretenv.Names:$missing"
+    fi
+  done
+  eq "the app waits for s3-init" \
+    '[.services.api.depends_on["s3-init"].condition, .services.worker.depends_on["s3-init"].condition] | join(",")' \
+    service_completed_successfully,service_completed_successfully
+}
+
 render prod backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
-[ -s "$work/prod.json" ] && check_stack prod api,backup
+[ -s "$work/prod.json" ] && check_stack prod api,backup && check_secrets prod 1
 
 render prod-nobackup "" "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
-[ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api
+[ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0
+
+# A host with backup off need not set any BACKUP_* value: the backup secrets
+# are read from the environment only when the backup profile is on, but the
+# files are always merged, so they must still render.
+grep -v '^BACKUP_' "$prod_env" >"$work/nobackup.env"
+echo 'BACKUP_ENABLED=false' >>"$work/nobackup.env"
+render nobackup-unset "" "$work/nobackup.env" compose.yaml compose.backup.yaml
+render nobackup-unset-prod "" "$work/nobackup.env" compose.yaml compose.backup.yaml compose.prod.yaml
+for n in nobackup-unset nobackup-unset-prod; do
+  if [ -s "$work/$n.json" ]; then
+    stack=$n
+    eq "backup is not started" '[.services | to_entries[] | select(.key == "backup")] | length' 0
+  fi
+done
 
 render dev dev "$compose/.env.example" compose.yaml
-[ -s "$work/dev.json" ] && check_stack dev api
+[ -s "$work/dev.json" ] && check_stack dev api && check_secrets dev 0
+
+render e2e test "$here/../../e2e/compose.env" compose.yaml compose.test.yaml
+[ -s "$work/e2e.json" ] && check_secrets e2e 0
+
+# Production stops at `up` when a required secret is empty, without the
+# value ever reaching a container (x-required in compose.prod.yaml).
+# x-required is in compose.yaml (APP_DB_PASSWORD) and compose.prod.yaml (the
+# rest), so check one name from each survives the merge.
+for var in SESSION_SECRET APP_DB_PASSWORD; do
+  grep -v "^$var=" "$prod_env" >"$work/nosecret.env"
+  echo "$var=" >>"$work/nosecret.env"
+  if (cd "$compose" && docker compose -p cre --env-file "$work/nosecret.env" -f compose.yaml \
+    -f compose.backup.yaml -f compose.prod.yaml config -q) >/dev/null 2>"$work/nosecret.err"; then
+    fail "prod renders with an empty $var"
+  elif grep -q "$var" "$work/nosecret.err"; then
+    ok "prod refuses an empty $var"
+  else
+    fail "prod refuses an empty $var for another reason: $(head -n 2 "$work/nosecret.err")"
+  fi
+done
 
 if [ "$fails" -gt 0 ]; then
   echo "$fails failed"

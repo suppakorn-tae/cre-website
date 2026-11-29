@@ -199,11 +199,11 @@ Needs: way A's setup, Go, ports 80, 443, 5432, 6379, 9000, 3000, 1025, 8025 and 
 
    ```sh
    DC="docker compose -f deploy/compose/compose.yaml -f /tmp/cre-host.yaml"
-   $DC up -d --build db valkey rustfs gotenberg mailpit web
+   $DC up -d --build db valkey rustfs s3-init gotenberg mailpit web
    $DC up -d --no-deps caddy
    ```
 
-3. In a shell with bash, load the env file and point it at `localhost`:
+3. In a shell with bash, load the env file and point it at `localhost`. Valkey and Gotenberg need the passwords the `keys` service made, and the S3 calls use the `cre-app` user that `s3-init` made (see [deploy.md, Where secrets live](deploy.md#where-secrets-live)):
 
    ```sh
    set -a; . deploy/compose/.env; set +a
@@ -211,6 +211,16 @@ Needs: way A's setup, Go, ports 80, 443, 5432, 6379, 9000, 3000, 1025, 8025 and 
    export MIGRATE_DATABASE_URL=${MIGRATE_DATABASE_URL/@db:/@localhost:}
    export VALKEY_ADDR=localhost:6379 S3_ENDPOINT=http://localhost:9000
    export GOTENBERG_URL=http://localhost:3000 SMTP_HOST=localhost SMTP_PORT=1025
+   key() { $DC run --rm --no-deps -T --entrypoint cat keys "/keys/$1"; }
+   export S3_ACCESS_KEY=$(key api/s3_access_key) S3_SECRET_KEY=$(key api/s3_secret_key)
+   export VALKEY_USERNAME=api VALKEY_PASSWORD=$(key api/valkey_password)
+   ```
+
+   For the worker, in its own shell, use its Valkey user and the Gotenberg password instead:
+
+   ```sh
+   export VALKEY_USERNAME=worker VALKEY_PASSWORD=$(key worker/valkey_password)
+   export GOTENBERG_USERNAME=cre GOTENBERG_PASSWORD=$(key worker/gotenberg_password)
    ```
 
 4. Apply the migrations and seed data. `migrate` reads `DATABASE_URL`, so give it the owner URL. It also sets the `cre_app` password from `APP_DB_PASSWORD`, which step 3 loaded from the env file:
@@ -322,5 +332,8 @@ The e2e and load test stacks need no reset: their `down` removes their volumes.
 | Browser warns about the certificate | Expected. Caddy signs `localhost` with its own local CA. Accept the warning once per browser. |
 | Page looks stale, or Next.js shows a build error that a restart does not fix | Delete the cache and restart: `rm -rf web/.next`. |
 | `api` keeps restarting, log says `SESSION_SECRET` | The secret is empty or shorter than 32 bytes. Set it in `deploy/compose/.env` (see first-time setup) and run `make up`. Check with `docker compose -f deploy/compose/compose.yaml logs api`. |
+| `environment variable "X" required by secret "..." is not set` | Your `deploy/compose/.env` is older than `.env.example` and lacks a line compose turns into a secret file (`SMTP_PASSWORD`, `GOOGLE_CLIENT_SECRET` and so on). Add the line from `.env.example`; an empty value is fine for the optional ones. |
+| You changed a secret in `deploy/compose/.env`, but the container still uses the old one | Compose does not notice a secret file's new content. Run `docker compose -f deploy/compose/compose.yaml up -d --force-recreate <service>` (`deploy/backup/deploy.sh` does this by itself through a hash label). |
+| `keys`, `s3-init` or `migrate` show `Exited (0)` | Expected: they are one-shot jobs. `keys` makes the internal passwords, `s3-init` makes the bucket and its users. If `s3-init` exits with 1, read `docker compose -f deploy/compose/compose.yaml logs s3-init`. |
 | Where is the OTP e-mail? | In Mailpit (profile `dev`, set by `COMPOSE_PROFILES=dev` in `.env`). Use the command in [Local admin account](#local-admin-account). In way C and D1 it is also at <http://localhost:8025>. |
 | `no space left on device` while building | Docker images and build cache fill the disk. Check with `docker system df`, then free it with `docker builder prune` and `docker image prune`. Do not prune volumes unless you want an empty database. |

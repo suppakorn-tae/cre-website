@@ -56,6 +56,30 @@ case "$flag" in
     ;;
 esac
 export COMPOSE_PROFILES="${COMPOSE_PROFILES:-}" POSTGRES_ARCHIVE_MODE BACKUP_ENABLED="${BACKUP_ENABLED:-false}"
+# Compose needs the variable of every secret it mounts, even when empty. The
+# lock-bucket keys are optional (they default to the main backup key).
+export BACKUP_LOCK_S3_KEY="${BACKUP_LOCK_S3_KEY:-}" BACKUP_LOCK_S3_SECRET="${BACKUP_LOCK_S3_SECRET:-}"
+
+# Secrets reach the containers as files, and compose does not recreate a
+# container when only a secret's value changes. So each service carries a
+# label with a short hash of its own secrets (CRE_REV_*, compose.yaml): a
+# rotated secret changes the label, and `up -d` recreates just the services
+# that use it. 16 hex characters of SHA-256 over random secrets reveal nothing.
+rev() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    printf '%s\n' "$@" | sha256sum | cut -c1-16
+  else
+    printf '%s\n' "$@" | shasum -a 256 | cut -c1-16
+  fi
+}
+CRE_REV_API=$(rev "${DATABASE_URL:-}" "${SESSION_SECRET:-}" "${SMTP_PASSWORD:-}" "${GOOGLE_CLIENT_SECRET:-}")
+CRE_REV_WORKER=$(rev "${DATABASE_URL:-}")
+CRE_REV_MIGRATE=$(rev "${MIGRATE_DATABASE_URL:-}" "${APP_DB_PASSWORD:-}")
+CRE_REV_DB=$(rev "${POSTGRES_PASSWORD:-}")
+CRE_REV_RUSTFS=$(rev "${S3_ACCESS_KEY:-}" "${S3_SECRET_KEY:-}")
+CRE_REV_BACKUP=$(rev "${BACKUP_S3_KEY:-}" "${BACKUP_S3_SECRET:-}" "$BACKUP_LOCK_S3_KEY" \
+  "$BACKUP_LOCK_S3_SECRET" "${BACKUP_CIPHER_PASS:-}")
+export CRE_REV_API CRE_REV_WORKER CRE_REV_MIGRATE CRE_REV_DB CRE_REV_RUSTFS CRE_REV_BACKUP
 
 "$here/preflight.sh"
 
