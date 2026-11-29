@@ -51,6 +51,12 @@ describe('auth guard', () => {
     expect(() => enforceGuard(result)).toThrow('REDIRECT:/login');
   });
 
+  it('says the session ended when the refused request had a session cookie', async () => {
+    server.use(unauthorized());
+    const result = await evaluateGuard(fetchSession, { requireAdmin: false });
+    expect(() => enforceGuard(result, true)).toThrow('REDIRECT:/login?expired=1');
+  });
+
   it('redirects on (admin) too when there is no session', async () => {
     server.use(unauthorized());
     const result = await evaluateGuard(fetchSession, { requireAdmin: true });
