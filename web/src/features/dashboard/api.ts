@@ -137,7 +137,8 @@ const LIMIT_KEY = ['projects', 'limit'] as const;
 /**
  * How many projects the user owns out of the most they may own. One row is enough: the page
  * meta carries the total and the list carries the limit. Undefined until it has loaded, and
- * after a failure, so the create link then stays usable and the server answer decides.
+ * after a failure, so the create link then stays usable and the server answer decides. It is
+ * undefined for an admin too: `max_projects` is null, there is no limit and nothing to show.
  * With `fromPanel` it asks nothing: the projects panel on the same page fills it in (see
  * `useProjectsPanel`), as /projects does. Use `fromPanel` only where that panel is mounted.
  */
@@ -153,7 +154,7 @@ export function useProjectLimit({
         const { data } = await browserApi().GET('/projects', {
           params: { query: { page: 1, page_size: 1 } },
         });
-        return data ? limitState(data.total, data.max_projects) : null;
+        return (data && limitState(data.total, data.max_projects)) ?? null;
       },
     }).data ?? undefined
   );

@@ -19,10 +19,10 @@ export async function fetchProject(projectId: string): Promise<Project> {
   return data;
 }
 
-/** The version list with the limit that came with it; `max` is undefined when the answer is empty. */
+/** The version list with the limit that came with it; `max` is null for an admin (no limit) and undefined when the answer is empty. */
 export async function fetchVersionList(
   projectId: string,
-): Promise<{ items: VersionSummary[]; max: number | undefined }> {
+): Promise<{ items: VersionSummary[]; max: number | null | undefined }> {
   const { data } = await browserApi().GET('/projects/{project_id}/versions', {
     params: { path: { project_id: projectId } },
   });

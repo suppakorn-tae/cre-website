@@ -110,7 +110,8 @@ export function createVersionHandlers(): HttpHandler[] {
     mswHttp.post('*/api/v1/projects/:projectId/versions', ({ params }) => {
       const projectId = String(params.projectId);
       const versions = listFor(projectId);
-      if (versions.length >= mockLimit(MAX_VERSIONS_FLAG, MOCK_MAX_VERSIONS)) {
+      const max = mockLimit(MAX_VERSIONS_FLAG, MOCK_MAX_VERSIONS);
+      if (max !== null && versions.length >= max) {
         return HttpResponse.json(
           { error: { code: 'version_limit_reached', message: 'version limit reached' } },
           { status: 409 },

@@ -181,7 +181,8 @@ export const projectHandlers: HttpHandler[] = [
   }),
   http.post('/projects', async ({ request, response }) => {
     // Like the api: a full account is refused, which the web shows as a message.
-    if (store.length >= mockLimit(MAX_PROJECTS_FLAG, MOCK_MAX_PROJECTS)) {
+    const max = mockLimit(MAX_PROJECTS_FLAG, MOCK_MAX_PROJECTS);
+    if (max !== null && store.length >= max) {
       return response(409).json(errorBody('project_limit_reached', 'project limit reached'));
     }
     const body = (await request.clone().json()) as ProjectFields;
