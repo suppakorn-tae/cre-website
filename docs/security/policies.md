@@ -218,7 +218,7 @@ Covers ASVS V16.1.1, V16.2.3 and V16.2.5 (Level 2).
 
 * **Never logged:** passwords, sign-up and reset codes, session and CSRF tokens, e-mail addresses, request bodies, query strings. [`TestLogsCarryNoSecretsOrPersonalData`](../../backend/internal/securitytest/asvs_l2_test.go) runs a whole sign-up, sign-in, change, reset and log out at debug level and checks this.
 * **Security events:** every authentication and authorisation outcome is on the request line through its path and status (401, 403, 404, 422, 429). The audit log holds admin actions.
-* **Access:** container logs can be read only by root and the `systemd-journal` group on the host (`docker logs`, `journalctl`). The audit log can be read only by admins, through `/admin/audit-log`.
+* **Access:** container logs can be read only by root and the groups journald gives access to on the host (`systemd-journal`, and `adm` or `wheel` by distribution; `docker logs`, `journalctl`). The audit log can be read only by admins, through `/admin/audit-log`.
 * **Separate system:** `deploy/logs/setup.sh forward` sends the app's log lines to a separate log host over TLS, with a disk queue. It is off until a log host is chosen (the open fail V16.4.3); the apps still write only to stdout.
 
 ## Communication

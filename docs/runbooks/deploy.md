@@ -360,9 +360,10 @@ recreated, and `deploy/backup/deploy.sh logs` still reads it.
    sudo deploy/logs/setup.sh journald --retention-days 90 --max-size 2G
    ```
 
-   The journal is readable by root and the `systemd-journal` group only. The
-   logs hold client IP addresses: choose the retention with the project owner
-   (90 days is the default).
+   The journal is readable by root and the groups journald gives access to:
+   `systemd-journal`, and also `adm` on Debian and Ubuntu or `wheel` on RHEL,
+   so check who is in them. The logs hold client IP addresses: choose the
+   retention with the project owner (90 days is the default).
 
    Check: `journalctl -o cat CONTAINER_TAG=cre.cre-api-1 -n 3` prints recent
    api lines.
