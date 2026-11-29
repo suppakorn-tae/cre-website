@@ -64,8 +64,8 @@ Require exactly these six status checks on `main` (the branch protection of `mai
 | `pr-title` | `pr-lint.yml` | Title matches the PR title regex above |
 | `commitlint` | `pr-lint.yml` | commitlint on every commit in the PR |
 | `e2e-mock` | `ci-e2e.yml` | Playwright in mock mode with the axe gate. Runs when `web/**`, `e2e/**`, `contracts/**` or the workflow changed; skipped otherwise, which counts as passed |
-| `e2e` | `ci-e2e.yml` | Playwright against the full compose stack. Runs when `e2e/**`, `compose.test.yaml` or the workflow changed; skipped otherwise, which counts as passed |
-| `zap` | `ci-e2e.yml` | OWASP ZAP passive scans against the full compose stack; fails on a medium or high alert. Runs when the Caddyfiles, `web/src/proxy.ts`, the api middleware, `e2e/zap/**` or the workflow changed; skipped otherwise, which counts as passed |
+| `e2e` | `ci-e2e.yml` | Playwright against the full compose stack. Runs when `e2e/**`, `deploy/compose/**` or the workflow changed; skipped otherwise, which counts as passed |
+| `zap` | `ci-e2e.yml` | OWASP ZAP passive scans against the full compose stack; fails on a medium or high alert. Runs when `deploy/compose/**` (the compose files and Caddyfiles), `web/src/proxy.ts`, the api middleware, `e2e/zap/**` or the workflow changed; skipped otherwise, which counts as passed |
 
 The `govulncheck` job in `ci-e2e.yml` is not a required check: it is the nightly scan, and pull requests get the same scan from the required `backend` job. `zap` also runs nightly.
 
