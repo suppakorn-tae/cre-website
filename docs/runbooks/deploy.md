@@ -198,9 +198,12 @@ Plain `docker compose up -d` skips this: use `--force-recreate` there.
 Every connection between containers is TLS, not only the ones to the
 internet. The `keys` service makes a small certificate authority (CA) on the
 first `up` and a certificate for each server: `db`, `valkey`, `rustfs`,
-`gotenberg`, `api` and `web`. The CA can sign only those six names, so its
-key could not vouch for any internet site. Clients check every certificate
-and its name; a plain connection is refused.
+`gotenberg`, `api` and `web`. The CA can sign only those six DNS names (a
+name constraint that also excludes every IP address and allows no real email
+or URI name), so its key could not vouch for any internet site or address.
+Clients check every certificate and its name; a plain connection is refused.
+The RustFS console on port 9001 is TLS too (checked on rustfs 1.0.6), and it
+is not published outside `private-net`.
 
 | From | To | How |
 | --- | --- | --- |
@@ -218,7 +221,9 @@ containers only.
 - Certificates last 825 days, and the CA 10 years. Each `up` re-issues a
   certificate that expires within 30 days and prints a warning 60 days before.
   A new certificate is loaded when its service restarts:
-  `deploy/backup/deploy.sh restart`.
+  `deploy/backup/deploy.sh restart`. If the CA key and certificate ever do not
+  match (a crash while the CA was replaced), the next `up` makes a new CA and
+  new certificates.
 - To replace the CA and every certificate (for example if the `keys` volume
   may have been read), run `deploy/backup/deploy.sh run --rm keys rotate-tls`,
   then `deploy/backup/deploy.sh up -d` and `deploy/backup/deploy.sh restart`.
@@ -249,7 +254,8 @@ deploy/backup/deploy.sh restart valkey gotenberg api worker
 their new secrets; the restart loads the new passwords. The old S3 secrets
 stop working at once. The RustFS access keys (the user names) do not change,
 so no old user is left behind, and `s3-init` also removes any other RustFS
-user it finds. With backup on, restart `backup` too. Report jobs and S3 calls
+user it finds, so a user made by hand (a console user for debugging, say) is
+gone after the first `up -d`. With backup on, restart `backup` too. Report jobs and S3 calls
 fail for the few seconds between `up` and the restart. The
 secrets in `.env.prod` are rotated with the table in
 [incident.md](incident.md#4-rotate-secrets).

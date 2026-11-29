@@ -30,6 +30,10 @@ FROM runtime AS api
 COPY --from=build /out/api /usr/local/bin/api
 ENV HTTP_ADDR=:4000
 EXPOSE 4000
+# Plain HTTP, for the image on its own. With TLS_CERT_FILE set the api serves
+# only TLS, and compose replaces this check with `api healthcheck
+# https://api:4000/healthz` (deploy/compose/compose.yaml), which verifies the
+# internal CA and the name.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
   CMD wget -q -O /dev/null http://127.0.0.1:4000/healthz || exit 1
 ENTRYPOINT ["/usr/local/bin/api"]
