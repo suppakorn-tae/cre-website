@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -286,4 +287,38 @@ func resetFailureCount(t *testing.T, kind string) float64 {
 		}
 	}
 	return 0
+}
+
+// The answer time does not tell a registered e-mail from an unknown or a
+// Google-only one (BR-22): the slow Argon2id hash of the code runs off the
+// request path, with the e-mail send.
+func TestRequestCodeTimingSimilar(t *testing.T) {
+	e := resetNewEnv(t)
+	var later []func()
+	e.s.Async = func(f func()) { later = append(later, f) }
+	ctx := context.Background()
+	avg := func(email string) time.Duration {
+		var total time.Duration
+		for range 5 {
+			_ = e.cache.Del(ctx, resetCooldownKey(email))
+			start := time.Now()
+			if _, err := e.s.RequestCode(ctx, email); err != nil {
+				t.Fatalf("%s: %v", email, err)
+			}
+			total += time.Since(start)
+		}
+		return total / 5
+	}
+	known, unknown, google := avg("a@example.com"), avg("nobody@example.com"), avg("g@example.com")
+	lo, hi := min(known, unknown, google), max(known, unknown, google)
+	if hi > 3*lo+time.Millisecond {
+		t.Errorf("timing differs: registered %v, unknown %v, google-only %v", known, unknown, google)
+	}
+	// Control: the deferred work stores the code and sends it.
+	for _, f := range later {
+		f()
+	}
+	if _, err := e.cache.Get(ctx, resetCodeKey("a@example.com")); err != nil {
+		t.Fatalf("code not stored after the async work: %v", err)
+	}
 }
