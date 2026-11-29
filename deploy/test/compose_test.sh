@@ -167,6 +167,20 @@ render prod backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yam
 render prod-nobackup "" "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
 [ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0
 
+# A host with backup off need not set any BACKUP_* value: the backup secrets
+# are read from the environment only when the backup profile is on, but the
+# files are always merged, so they must still render.
+grep -v '^BACKUP_' "$prod_env" >"$work/nobackup.env"
+echo 'BACKUP_ENABLED=false' >>"$work/nobackup.env"
+render nobackup-unset "" "$work/nobackup.env" compose.yaml compose.backup.yaml
+render nobackup-unset-prod "" "$work/nobackup.env" compose.yaml compose.backup.yaml compose.prod.yaml
+for n in nobackup-unset nobackup-unset-prod; do
+  if [ -s "$work/$n.json" ]; then
+    stack=$n
+    eq "backup is not started" '[.services | to_entries[] | select(.key == "backup")] | length' 0
+  fi
+done
+
 render dev dev "$compose/.env.example" compose.yaml
 [ -s "$work/dev.json" ] && check_stack dev api && check_secrets dev 0
 
@@ -175,16 +189,20 @@ render e2e test "$here/../../e2e/compose.env" compose.yaml compose.test.yaml
 
 # Production stops at `up` when a required secret is empty, without the
 # value ever reaching a container (x-required in compose.prod.yaml).
-grep -v '^SESSION_SECRET=' "$prod_env" >"$work/nosecret.env"
-echo 'SESSION_SECRET=' >>"$work/nosecret.env"
-if (cd "$compose" && docker compose -p cre --env-file "$work/nosecret.env" -f compose.yaml \
-  -f compose.backup.yaml -f compose.prod.yaml config -q) >/dev/null 2>"$work/nosecret.err"; then
-  fail "prod renders with an empty SESSION_SECRET"
-elif grep -q 'SESSION_SECRET' "$work/nosecret.err"; then
-  ok "prod refuses an empty SESSION_SECRET"
-else
-  fail "prod refuses an empty SESSION_SECRET for another reason: $(head -n 2 "$work/nosecret.err")"
-fi
+# x-required is in compose.yaml (APP_DB_PASSWORD) and compose.prod.yaml (the
+# rest), so check one name from each survives the merge.
+for var in SESSION_SECRET APP_DB_PASSWORD; do
+  grep -v "^$var=" "$prod_env" >"$work/nosecret.env"
+  echo "$var=" >>"$work/nosecret.env"
+  if (cd "$compose" && docker compose -p cre --env-file "$work/nosecret.env" -f compose.yaml \
+    -f compose.backup.yaml -f compose.prod.yaml config -q) >/dev/null 2>"$work/nosecret.err"; then
+    fail "prod renders with an empty $var"
+  elif grep -q "$var" "$work/nosecret.err"; then
+    ok "prod refuses an empty $var"
+  else
+    fail "prod refuses an empty $var for another reason: $(head -n 2 "$work/nosecret.err")"
+  fi
+done
 
 if [ "$fails" -gt 0 ]; then
   echo "$fails failed"
