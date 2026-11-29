@@ -68,7 +68,7 @@ test('the password dialog is readable in dark mode', async ({ page }) => {
     return [s.backgroundColor, s.color];
   });
   const lum = (c: string) => {
-    const [r, g, b] = (c.match(/\d+(\.\d+)?/g) ?? ['255', '255', '255']).slice(0, 3).map(Number);
+    const [r = 255, g = 255, b = 255] = (c.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   expect(lum(bg)).toBeLessThan(110);
