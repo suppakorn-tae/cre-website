@@ -1,6 +1,9 @@
 package secretenv_test
 
 import (
+	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +11,34 @@ import (
 
 	"github.com/suppakorn-tae/cre-website/backend/internal/platform/secretenv"
 )
+
+func TestRedactURL(t *testing.T) {
+	const secret = "s3cr3tpassw0rd"                                         //nolint:gosec // G101: test fixture
+	_, parseErr := url.Parse("redis://worker:" + secret + "@valkey:6379 x") //nolint:staticcheck // SA1007: the URL is invalid on purpose
+	if parseErr == nil || !strings.Contains(parseErr.Error(), secret) {
+		t.Fatalf("setup: net/url should quote the URL, got %v", parseErr)
+	}
+	for name, err := range map[string]error{
+		"net/url": parseErr,
+		"wrapped": fmt.Errorf("asynq: could not parse redis uri: %w", parseErr),
+		"quoted":  errors.New(`bad "redis://worker:` + secret + `@valkey:6379"`),
+	} {
+		got := secretenv.RedactURL(err).Error()
+		if strings.Contains(got, secret) || strings.Contains(got, "worker") {
+			t.Errorf("%s: credentials left in %q", name, got)
+		}
+		if !strings.Contains(got, "valkey:6379") {
+			t.Errorf("%s: host lost in %q", name, got)
+		}
+	}
+	if secretenv.RedactURL(nil) != nil {
+		t.Error("nil stays nil")
+	}
+	plain := errors.New("invalid redis URL scheme: http")
+	if got := secretenv.RedactURL(plain).Error(); got != plain.Error() {
+		t.Errorf("an error without credentials changes: %q", got)
+	}
+}
 
 // fakeEnv is an in-memory environment over real files in a temp dir.
 func fakeEnv(vars map[string]string) secretenv.Env {

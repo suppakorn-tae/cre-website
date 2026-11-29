@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/suppakorn-tae/cre-website/backend/internal/platform/secretenv"
 )
 
 // ErrNotFound is returned by Get when the key does not exist or has expired.
@@ -64,7 +66,8 @@ var (
 func New(rawURL string) (*Client, error) {
 	opt, err := redis.ParseURL(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("valkey: parse url: %w", err)
+		// The parse error quotes the URL, which holds the password.
+		return nil, fmt.Errorf("valkey: parse url: %w", secretenv.RedactURL(err))
 	}
 	return &Client{rdb: redis.NewClient(opt)}, nil
 }

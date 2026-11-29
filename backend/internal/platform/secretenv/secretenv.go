@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -73,6 +74,22 @@ func Load(env Env, names ...string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// credentialsInURL matches the user:password part of a URL (after "//", up to
+// the last "@" before a space or quote), in a plain or quoted error text.
+var credentialsInURL = regexp.MustCompile(`//[^\s"]*@`)
+
+// RedactURL hides the user and password of a URL in the text of a parse error.
+// net/url and the Redis clients quote the whole URL in their errors, and a
+// typo in VALKEY_ADDR would then put the password in the log. The result has
+// the text only: it does not wrap err, so errors.Is and errors.As no longer see
+// the cause. A nil error stays nil.
+func RedactURL(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(credentialsInURL.ReplaceAllString(err.Error(), "//[redacted]@"))
 }
 
 // unwrapPath drops the *PathError wrapper, whose text repeats the path.

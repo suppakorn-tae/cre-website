@@ -3,6 +3,7 @@ package valkey_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,18 @@ func TestWritesRejectNonPositiveTTL(t *testing.T) {
 func TestNewRejectsBadURL(t *testing.T) {
 	if _, err := valkey.New("://nope"); err == nil {
 		t.Fatal("want error")
+	}
+}
+
+// A typo in VALKEY_ADDR must not put the password in the error (and so the log).
+func TestNewBadURLDoesNotLeakThePassword(t *testing.T) {
+	const secret = "s3cr3tpassw0rd" //nolint:gosec // G101: test fixture
+	_, err := valkey.New("redis://api:" + secret + "@valkey:6379 x")
+	if err == nil {
+		t.Fatal("want error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Fatalf("password in error: %v", err)
 	}
 }
 
