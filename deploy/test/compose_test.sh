@@ -179,11 +179,21 @@ check_secrets() {
     service_completed_successfully,service_completed_successfully
 }
 
+# Production logs go to the host journal with the tag the forwarder selects
+# (ASVS V16.4.2, V16.4.3; deploy/logs/setup.sh).
+check_logs() {
+  stack=$1
+  eq "every service logs to the journal" \
+    '[.services | to_entries[] | select(.value.logging.driver != "journald") | .key] | join(",")' ""
+  eq "every log tag starts with cre." \
+    '[.services | to_entries[] | select((.value.logging.options.tag // "") | startswith("cre.") | not) | .key] | join(",")' ""
+}
+
 render prod backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
-[ -s "$work/prod.json" ] && check_stack prod api,backup && check_secrets prod 1
+[ -s "$work/prod.json" ] && check_stack prod api,backup && check_secrets prod 1 && check_logs prod
 
 render prod-nobackup "" "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
-[ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0
+[ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0 && check_logs prod-nobackup
 
 render dev dev "$compose/.env.example" compose.yaml
 [ -s "$work/dev.json" ] && check_stack dev api && check_secrets dev 0

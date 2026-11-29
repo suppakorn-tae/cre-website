@@ -206,15 +206,15 @@ Covers ASVS V16.1.1, V16.2.3 and V16.2.5 (Level 2).
 
 | Layer | What is logged | Format | Where it goes | Kept |
 | --- | --- | --- | --- | --- |
-| api | One line per request: time, request id, method, path (no query string), status, duration, client IP, account id when signed in. Errors with their cause. Panics with the stack. | JSON (`log/slog`), UTC time with offset | stdout of the container | As long as Docker keeps the container log (until the container is recreated); no rotation is configured |
+| api | One line per request: time, request id, method, path (no query string), status, duration, client IP, account id when signed in. Errors with their cause. Panics with the stack. | JSON (`log/slog`), UTC time with offset | stdout of the container; in production the host journal (tag `cre.<container>`), and a separate log host when forwarding is on | Production: the journal retention set by `deploy/logs/setup.sh journald` (90 days by default, at most 2 GB), also after the container is recreated. Dev: until the container is recreated |
 | worker | Job failures and clean-up, with the job id | JSON (`log/slog`) | stdout of the container | As above |
 | Caddy | Its own start-up and certificate messages (no access log) | JSON | stdout of the container | As above |
 | Audit log | Every admin action (BR-20): admin id, action, target, old and new value, request id, client IP | Postgres table `audit_log`, append-only for the app role | Postgres, and its backups | With the database |
 
 * **Never logged:** passwords, sign-up and reset codes, session and CSRF tokens, e-mail addresses, request bodies, query strings. [`TestLogsCarryNoSecretsOrPersonalData`](../../backend/internal/securitytest/asvs_l2_test.go) runs a whole sign-up, sign-in, change, reset and log out at debug level and checks this.
 * **Security events:** every authentication and authorisation outcome is on the request line through its path and status (401, 403, 404, 422, 429). The audit log holds admin actions.
-* **Access:** container logs can be read only by root on the host (`docker logs`). The audit log can be read only by admins, through `/admin/audit-log`.
-* **No other destination:** the apps write only to stdout. Shipping logs to a separate system is the open fail V16.4.3.
+* **Access:** container logs can be read only by root and the `systemd-journal` group on the host (`docker logs`, `journalctl`). The audit log can be read only by admins, through `/admin/audit-log`.
+* **Separate system:** `deploy/logs/setup.sh forward` sends the app's log lines to a separate log host over TLS, with a disk queue. It is off until a log host is chosen (the open fail V16.4.3); the apps still write only to stdout.
 
 ## Communication
 
