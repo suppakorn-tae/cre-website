@@ -91,7 +91,10 @@ func login(l *svc.LoginService, sessions *session.Service) http.HandlerFunc {
 			return
 		}
 		middleware.SetLogAccount(r.Context(), res.AccountID)
-		replaceSession(w, r, sessions, res.Token, res.Expires, res.Remember)
+		if replaceSession(w, r, sessions, res.Token, res.Expires, res.Remember) != nil {
+			middleware.WriteError(w, r, http.StatusInternalServerError, "internal", "sign in failed")
+			return
+		}
 		loginWriteSession(w, http.StatusOK, pr, id, res.Expires, res.Remember)
 	}
 }

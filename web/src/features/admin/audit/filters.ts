@@ -12,10 +12,12 @@ export const AUDIT_ACTIONS: AuditAction[] = [
   'impact_table_edit',
   'export_request',
   'export_download',
+  'session_revoke',
+  'session_revoke_others',
 ];
 
 /** Target types the api writes today (`target_type` is an open string in the contract). */
-export const TARGET_TYPES = ['account', 'indicator', 'impact_table', 'job'] as const;
+export const TARGET_TYPES = ['account', 'indicator', 'impact_table', 'job', 'session'] as const;
 
 /** Filter form values; dates stay as the typed text (dd/mm/yyyy in the Buddhist era). */
 export type FilterValues = {

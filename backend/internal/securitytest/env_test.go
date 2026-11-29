@@ -110,6 +110,8 @@ func newEnvWith(t *testing.T, opts ...func(*apihttp.Deps)) *env {
 	d := app.Deps{Config: config.API{
 		Env: "production", SessionSecret: strings.Repeat("s", 32),
 		SessionTTL: time.Hour, RememberTTL: 24 * time.Hour,
+		// The session registry is on, as LoadAPI always sets it.
+		SessionIdleTimeout: 30 * time.Minute, RememberIdleTimeout: 24 * time.Hour,
 		AllowedOrigins: []string{origin}, RequestTimeout: 5 * time.Second,
 	}, Logger: log.New(new(strings.Builder), "error")}
 	if err := d.WireAuth(db, cache); err != nil {
@@ -131,11 +133,20 @@ func newEnvWith(t *testing.T, opts ...func(*apihttp.Deps)) *env {
 	}
 	mk := func(role, name string) who {
 		a := testutil.NewAccount(t, db, func(a *testutil.Account) { a.Role = role; a.Pseudonym = name })
-		tok, _ := d.Sessions.Issue(a.ID, 1, false)
+		tok, _ := e.issue(a.ID, false)
 		return who{Account: a, token: tok}
 	}
 	e.alice, e.bob, e.admin = mk("user", "alice"), mk("user", "bob"), mk("admin", "root")
 	return e
+}
+
+// issue starts a registered session at version 1, as a sign-in does.
+func (e *env) issue(id string, remember bool) (string, time.Time) {
+	tok, exp := e.sess.Issue(id, 1, remember)
+	if err := e.sess.Register(context.Background(), tok, session.Device{UserAgent: "test", IP: "203.0.113.9"}); err != nil {
+		panic(err)
+	}
+	return tok, exp
 }
 
 // req describes one request. csrf adds the matching cookie and header; the
