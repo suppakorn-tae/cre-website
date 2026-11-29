@@ -42,13 +42,13 @@ jobs:
               - ".github/workflows/ci-e2e.yml"
             zap:
               - "e2e/zap/**"
-              - "deploy/compose/Caddyfile*"
+              - "deploy/compose/**"
               - "web/src/proxy.ts"
               - "backend/internal/http/middleware/**"
               - ".github/workflows/ci-e2e.yml"
             stack:
               - "e2e/**"
-              - "deploy/compose/compose.test.yaml"
+              - "deploy/compose/**"
               - ".github/workflows/ci-e2e.yml"
 
   # New CVEs show up in code nobody touched. Runs on the nightly schedule and on
