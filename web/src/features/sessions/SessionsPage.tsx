@@ -9,7 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Alert, Button, ConfirmDialog, Icon, Skeleton } from '@/components/ui';
 import { ACCOUNT_PATH } from '@/features/account/account';
@@ -30,6 +30,7 @@ export function SessionsPage() {
   const list = useQuery({ queryKey: QUERY_KEY, queryFn: sessionsApi.list });
   const [confirming, setConfirming] = useState<DeviceSession | 'others' | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   const deviceName = (s: DeviceSession) =>
     t('device', { browser: t(`browsers.${s.browser}`), os: t(`os.${s.os}`) });
@@ -42,26 +43,28 @@ export function SessionsPage() {
     };
   };
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+  // The button that opened the dialog is gone once the list is refreshed, so
+  // focus would fall to the page. Move it to the page heading (the list sits
+  // right below it) after a sign-out went through.
+  const settle = async (failed: boolean) => {
+    setConfirming(null);
+    await refresh();
+    if (!failed) heading.current?.focus();
+  };
 
   const endOne = useMutation({
     mutationFn: (id: string) => sessionsApi.endOne(id),
     onMutate: () => setNotice(null),
     onSuccess: () => setNotice({ tone: 'success', text: t('doneOne') }),
     onError: (error) => setNotice(failure(error)),
-    onSettled: () => {
-      setConfirming(null);
-      return refresh();
-    },
+    onSettled: (_data, error) => settle(error !== null),
   });
   const endOthers = useMutation({
     mutationFn: sessionsApi.endOthers,
     onMutate: () => setNotice(null),
     onSuccess: (count) => setNotice({ tone: 'success', text: t('doneOthers', { count }) }),
     onError: (error) => setNotice(failure(error)),
-    onSettled: () => {
-      setConfirming(null);
-      return refresh();
-    },
+    onSettled: (_data, error) => settle(error !== null),
   });
 
   const items = list.data ? orderSessions(list.data.items) : [];
@@ -78,11 +81,25 @@ export function SessionsPage() {
           <Icon icon={IconArrowLeft} size={16} />
           {t('back')}
         </Link>
-        <h1 className="m-0 mt-2 text-h1 font-semibold text-navy-900">{t('title')}</h1>
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className="m-0 mt-2 text-h1 font-semibold text-navy-900 outline-none"
+        >
+          {t('title')}
+        </h1>
         <p className="m-0 mt-1 text-h3 text-text-secondary">{t('subtitle')}</p>
       </header>
 
-      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      {/* Always mounted: a live region that appears together with its text is
+          missed by some screen readers. */}
+      <div aria-live="polite" aria-atomic="true">
+        {notice && (
+          <Alert tone={notice.tone} role="status">
+            {notice.text}
+          </Alert>
+        )}
+      </div>
 
       {list.isPending && (
         <div className="flex flex-col gap-4" role="status" aria-label={t('loading')}>

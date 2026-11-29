@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -85,6 +86,66 @@ describe('SessionsPage', () => {
     expect(await screen.findByText(sessions.doneOne)).toBeTruthy();
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
     expect(screen.queryByText('Safari บน iOS')).toBeNull();
+  });
+
+  it('moves focus to the page heading after a sign-out removed the button', async () => {
+    render(wrap(<SessionsPage />));
+    const button = await screen.findByRole('button', { name: 'ออกจากระบบ Safari บน iOS' });
+    button.focus();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole('alertdialog', { hidden: true });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: sessions.confirmOne.confirm, hidden: true }),
+    );
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+    const heading = screen.getByRole('heading', { level: 1, name: sessions.title });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it('moves focus to the page heading after signing out all other devices', async () => {
+    render(wrap(<SessionsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: sessions.signOutOthers }));
+    const dialog = await screen.findByRole('alertdialog', { hidden: true });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: sessions.confirmOthers.confirm, hidden: true }),
+    );
+    await screen.findByText(sessions.onlyThis);
+    const heading = screen.getByRole('heading', { level: 1, name: sessions.title });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
+  it('keeps focus where it was when the sign-out fails', async () => {
+    server.use(
+      http.delete('http://localhost/api/v1/account/sessions/:id', () =>
+        HttpResponse.json({ error: { code: 'internal', message: 'x' } }, { status: 500 }),
+      ),
+    );
+    render(wrap(<SessionsPage />));
+    fireEvent.click(await screen.findByRole('button', { name: 'ออกจากระบบ Safari บน iOS' }));
+    const dialog = await screen.findByRole('alertdialog', { hidden: true });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: sessions.confirmOne.confirm, hidden: true }),
+    );
+    expect(await screen.findByText(sessions.failed)).toBeTruthy();
+    const heading = screen.getByRole('heading', { level: 1, name: sessions.title });
+    expect(document.activeElement).not.toBe(heading);
+  });
+
+  it('announces the result in a live region that is mounted from the start', async () => {
+    const { container } = render(wrap(<SessionsPage />));
+    await screen.findByRole('list', { name: sessions.listLabel });
+    const region = container.querySelector('[aria-live="polite"]');
+    expect(region).not.toBeNull();
+    expect(region?.textContent).toBe('');
+    fireEvent.click(await screen.findByRole('button', { name: 'ออกจากระบบ Safari บน iOS' }));
+    const dialog = await screen.findByRole('alertdialog', { hidden: true });
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: sessions.confirmOne.confirm, hidden: true }),
+    );
+    expect(await screen.findByText(sessions.doneOne)).toBeTruthy();
+    // The same element that was there before the result arrived holds it.
+    expect(container.querySelector('[aria-live="polite"]')).toBe(region);
+    expect(region?.textContent).toContain(sessions.doneOne);
   });
 
   it('signs out all other devices', async () => {
