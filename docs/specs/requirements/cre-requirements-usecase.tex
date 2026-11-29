@@ -48,7 +48,7 @@
 
 \title{\textcolor{creBlue}{\textbf{Construction Risk Expert (CRE)}}\\[2pt]\large Requirements \& Use Case Specification}
 \author{Suppakorn Krabtong}
-\date{v1.15 --- 28 November 2026}
+\date{v1.16 --- 29 November 2026}
 
 \begin{document}
 \maketitle
@@ -283,8 +283,8 @@ Postcondition & Session ended; protected pages and API calls require logging in 
 Actor & Registered User; secondary: Google Sign-In \\
 Precondition & User is logged in. \\
 Main flow & 1.~User opens the account page; system shows e-mail, sign-in methods (password, Google linked or not) and organisation.\newline 2.~User edits the organisation (may be left blank) and saves.\newline 3.~To change password (e-mail accounts), user enters the current password and the new password with its confirmation (BR-22).\newline 4.~System verifies the current password, checks the policy and stores the new hash. \\
-Alternative & 1a. \emph{Delete account}: user confirms by re-authenticating (password or Google)\assume{}.\newline 1b. System removes the e-mail, password hash and Google id, marks the account deleted and ends the session. Projects and versions stay in the database for research (BR-13); the e-mail may register again as a new account.\newline 1c. \emph{Link Google account}: system redirects to Google Sign-In; on return it stores the Google id on the account, so the user can also log in with Google.\newline 1d. \emph{Unlink Google account}: user confirms; system removes the Google id. Allowed only if the account has a password, so at least one sign-in method remains. \\
-Exceptions & 4a. Current password wrong: error; password unchanged.\newline 4b. New password fails policy: show the rule.\newline 1e. Link: Google account already linked to another CRE account, or Google sign-in cancelled: nothing is linked; show error.\newline 1f. Unlink: account has no password (registered with Google): unlink rejected. \\
+Alternative & 1a. \emph{Delete account}: user confirms by re-authenticating (password or Google)\assume{}.\newline 1b. System removes the e-mail, password hash and Google id, marks the account deleted and ends the session. Projects and versions stay in the database for research (BR-13); the e-mail may register again as a new account.\newline 1c. \emph{Link Google account}: user enters the current password; system checks it and then redirects to Google Sign-In; on return it stores the Google id on the account, so the user can also log in with Google.\newline 1d. \emph{Unlink Google account}: user enters the current password; system checks it and removes the Google id. Allowed only if the account has a password, so at least one sign-in method remains. \\
+Exceptions & 4a. Current password wrong: error; password unchanged.\newline 4b. New password fails policy: show the rule.\newline 1e. Link: Google account already linked to another CRE account, or Google sign-in cancelled: nothing is linked; show error.\newline 1f. Unlink: account has no password (registered with Google): unlink rejected. A Google-only account has no password to enter and no Google link to add, so it is unchanged.\newline 1g. Link or unlink: current password wrong: error; nothing is linked or unlinked, and no redirect to Google starts. The attempts share the limit of the password change. \\
 Postcondition & Account updated, or anonymised and closed. \\
 \bottomrule
 \end{tabularx}
@@ -907,6 +907,7 @@ FR-57&\cellcolor{hdr}\textcolor{creBlue}{$\bullet$}&\cellcolor{hdr}\textcolor{cr
 1.13 & 23 Nov 2026 & Aligned with the UI wireframes and hi-fi design: dashboard (UC-20) and version comparison (UC-21) added; four result views; step bar and expected progress; disclaimer and PDF signature slots; terms of use at registration; password policy and \emph{keep me logged in} (BR-22, BR-23); forgot password on two screens; export as ZIP of CSV + JSON (closes OI-1); no quotas (BR-27); risk levels by code only; FR-42--FR-54, BR-24--BR-26. \\
 1.14 & 23 Nov 2026 & Hi-fi review: localisation readiness (FR-55, FR-56, NFR-11 rewritten); advice stored per locale, Thai only for now (UC-15); no spec codes in user-facing text (FR-57); $\RIC$/$\RIT$ edited side by side (UC-17); heat-map colouring (FR-47); \thai{อื่นๆ} text required for island and project type (\S\ref{sec:proj}); decisions 37--42. \\
 1.15 & 28 Nov 2026 & Limits after the 28 Nov review: an account may own at most 3 projects and a project at most 10 versions, both set in the environment (BR-27); soft-deleted ones do not count; decision 26 revised. A project nickname is unique per user among live projects, ignoring letter case; a deleted project frees it. \\
+1.16 & 29 Nov 2026 & Linking or unlinking Google needs the current password (UC-04 1c, 1d, 1g), as password change and account deletion already do; accounts without a password are unchanged. \\
 \bottomrule
 \end{tabularx}
 
