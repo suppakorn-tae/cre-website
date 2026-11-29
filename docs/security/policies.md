@@ -180,23 +180,24 @@ Covers ASVS V11.1.1 and V11.1.2 (Level 2).
 
 | Key or algorithm | Used for | Where it lives | Who holds it | May not be used for |
 | --- | --- | --- | --- | --- |
-| `SESSION_SECRET` (at least 32 bytes), HMAC-SHA256 | Signing session tokens | Env of the api | api only | Anything else. No other token is signed with it. |
+| `SESSION_SECRET` (at least 32 bytes), HMAC-SHA256 | Signing session tokens | Env file of the host; a file in the api (compose secret) | api only | Anything else. No other token is signed with it. |
 | Argon2id (m=19 MiB, t=2, p=1, 16-byte salt) | Passwords, sign-up and reset codes | Parameters stored in each hash | api | |
 | SHA-256 | Revoked-token keys in Valkey | | api | Password or code storage |
 | Google's RSA keys (RS256), from Google's JWKS | Verifying Google ID tokens | Fetched and cached by the api | Google | |
-| `GOOGLE_CLIENT_SECRET` | The token request to Google | Env of the api | api | |
+| `GOOGLE_CLIENT_SECRET` | The token request to Google | Env file of the host; a file in the api (compose secret) | api | |
 | CSPRNG (`crypto/rand`, Web Crypto) | Token ids, CSRF tokens, CSP nonces, `state`, `nonce`, PKCE, salts, codes, pseudonyms | | | |
 | TLS certificates (Let's Encrypt, ACME) | HTTPS for the site | Caddy's data volume | Caddy | |
-| Database, S3 and SMTP credentials | Service access | Env file of the host, per container | The container that needs it | |
+| Database and SMTP credentials, the RustFS root key | Service access | Env file of the host; files in the containers that need them (compose secrets) | The container that needs it | |
+| Valkey, Gotenberg and RustFS app credentials | Service access | The `keys` volume, one folder per service | The service and its client | |
 
 The app does no encryption of its own: no AES, no RSA signing, no key pairs.
 
 ### Key management
 
 * **Create:** `deploy/init-env.sh` makes every secret from the system CSPRNG on the host. Nothing is a default value ([`init_env_test.sh`](../../deploy/test/init_env_test.sh)).
-* **Store and share:** secrets stay in the host env file, which only root can read. Each container gets only the variables it needs ([`compose.yaml`](../../deploy/compose/compose.yaml)). A shared secret is held by at most two parties (the api and the service it calls). There is no vault yet (open fail V13.3.1).
+* **Store and share:** secrets from outside stay in the host env file, and the internal service credentials in the `keys` volume, both readable only by root. They reach each container as files (mode 0400), never as environment variables, and each container gets only its own ([`compose.yaml`](../../deploy/compose/compose.yaml), checked by [`compose_test.sh`](../../deploy/test/compose_test.sh)). A shared secret is held by at most two parties (a service and its client). This is a file-based store, not a vault server; see V13.3.1 in [`asvs-l2.md`](asvs-l2.md).
 * **Rotate:** `SESSION_SECRET` when someone who knew it leaves or when it may have leaked. Rotating it signs every user out. Database, S3 and SMTP credentials and the Google client secret: rotate at the provider, update the env file, restart. There is no fixed period; rotation follows a leak or a change of people, as NIST SP 800-57 allows for symmetric keys whose exposure is limited.
-* **Destroy:** remove the value from the env file and from the provider, and restart.
+* **Destroy:** remove the value from the env file and from the provider, and run `deploy/backup/deploy.sh up -d`; it recreates the services whose secrets changed. The internal credentials are replaced with `keys rotate` ([deploy runbook](../runbooks/deploy.md#rotate-the-internal-credentials)).
 * **Agility:** the Argon2id parameters are read from each stored hash, so they can be raised without a migration (old hashes keep working). Changing the session algorithm is a code change that signs everyone out.
 
 ## Log inventory
