@@ -70,6 +70,11 @@ WHERE v.project_id = @project_id AND p.owner_id = @owner_id
     AND (sqlc.narg('version_id')::uuid IS NULL OR v.id = sqlc.narg('version_id'))
 ORDER BY v.version_no DESC;
 
+-- name: GetAccountRole :one
+-- The role of the account that owns a project, read to tell an admin (no
+-- version limit) from a user.
+SELECT role FROM account WHERE id = @account_id;
+
 -- name: CountLiveVersions :one
 -- Live versions of a project, read inside the delete transaction after the
 -- project row is locked.

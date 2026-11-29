@@ -162,9 +162,11 @@ ProjectList:
       required: [items, max_projects]
       properties:
         max_projects:
-          type: integer
+          type: [integer, 'null']
           minimum: 1
-          description: How many projects one account may own (MAX_PROJECTS_PER_USER).
+          description: |
+            How many projects one account may own (MAX_PROJECTS_PER_USER).
+            null for an admin account, which has no limit.
         items:
           type: array
           items:
@@ -272,9 +274,11 @@ VersionList:
   required: [items, max_versions]
   properties:
     max_versions:
-      type: integer
+      type: [integer, 'null']
       minimum: 1
-      description: How many versions one project may have (MAX_VERSIONS_PER_PROJECT).
+      description: |
+        How many versions one project may have (MAX_VERSIONS_PER_PROJECT).
+        null for an admin account, which has no limit.
     items:
       type: array
       items:

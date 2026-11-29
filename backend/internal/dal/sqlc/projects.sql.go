@@ -242,18 +242,24 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 
 const lockProjectOwner = `-- name: LockProjectOwner :one
 
-SELECT id FROM account WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, role FROM account WHERE id = $1 FOR NO KEY UPDATE
 `
+
+type LockProjectOwnerRow struct {
+	ID   uuid.UUID
+	Role UserRole
+}
 
 // Every query takes the owner id and hides soft-deleted rows. A project of
 // another user and a deleted project look the same: no row.
 // Serialises project creates of one account: the second create waits here
-// until the first commits, then counts again.
-func (q *Queries) LockProjectOwner(ctx context.Context, ownerID uuid.UUID) (uuid.UUID, error) {
+// until the first commits, then counts again. The role comes with the lock: an
+// admin has no project limit.
+func (q *Queries) LockProjectOwner(ctx context.Context, ownerID uuid.UUID) (LockProjectOwnerRow, error) {
 	row := q.db.QueryRow(ctx, lockProjectOwner, ownerID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i LockProjectOwnerRow
+	err := row.Scan(&i.ID, &i.Role)
+	return i, err
 }
 
 const softDeleteProject = `-- name: SoftDeleteProject :one

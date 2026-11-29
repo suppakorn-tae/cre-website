@@ -27,10 +27,12 @@ import (
 var (
 	owner   = uuid.MustParse("11111111-1111-4111-8111-111111111111")
 	project = uuid.MustParse("33333333-3333-4333-8333-333333333333")
-	oldID   = uuid.MustParse("44444444-4444-4444-8444-444444444444")
-	newID   = uuid.MustParse("55555555-5555-4555-8555-555555555555")
-	lastID  = uuid.MustParse("66666666-6666-4666-8666-666666666666")
-	at      = time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)
+	// adminAccount owns the same fake project, as an admin.
+	adminAccount = uuid.MustParse("44444444-4444-4444-8444-4444444444ad")
+	oldID        = uuid.MustParse("44444444-4444-4444-8444-444444444444")
+	newID        = uuid.MustParse("55555555-5555-4555-8555-555555555555")
+	lastID       = uuid.MustParse("66666666-6666-4666-8666-666666666666")
+	at           = time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)
 )
 
 // fake holds one project (owned by owner) with a submitted v1 and a draft v2.
@@ -63,21 +65,21 @@ func (f fake) Create(_ context.Context, p, o uuid.UUID) (svc.Version, error) {
 	if p == fullProject && o == owner {
 		return svc.Version{}, svc.ErrLimitReached
 	}
-	if p != project || o != owner {
+	if p != project || (o != owner && o != adminAccount) {
 		return svc.Version{}, svc.ErrNotFound
 	}
 	return f.versions()[0], nil
 }
 
 func (f fake) List(_ context.Context, p, o uuid.UUID) ([]svc.Version, error) {
-	if p != project || o != owner {
+	if p != project || (o != owner && o != adminAccount) {
 		return nil, svc.ErrNotFound
 	}
 	return f.versions(), nil
 }
 
 func (f fake) Get(_ context.Context, p, id, o uuid.UUID) (svc.Version, error) {
-	if p == project && o == owner {
+	if p == project && (o == owner || o == adminAccount) {
 		for _, v := range f.versions() {
 			if v.ID == id {
 				return v, nil
@@ -88,7 +90,7 @@ func (f fake) Get(_ context.Context, p, id, o uuid.UUID) (svc.Version, error) {
 }
 
 func (f fake) Delete(ctx context.Context, p, id, o uuid.UUID) error {
-	if id == lastID && p == project && o == owner {
+	if id == lastID && p == project && (o == owner || o == adminAccount) {
 		return svc.ErrLastVersion
 	}
 	_, err := f.Get(ctx, p, id, o)
@@ -97,8 +99,12 @@ func (f fake) Delete(ctx context.Context, p, id, o uuid.UUID) error {
 
 type accounts struct{}
 
-func (accounts) GetRecord(context.Context, string) (session.Record, error) {
-	return session.Record{Role: session.RoleUser, Status: session.StatusActive, Version: 1}, nil
+func (accounts) GetRecord(_ context.Context, id string) (session.Record, error) {
+	role := session.RoleUser
+	if id == adminAccount.String() {
+		role = session.RoleAdmin
+	}
+	return session.Record{Role: role, Status: session.StatusActive, Version: 1}, nil
 }
 func (accounts) BumpVersion(context.Context, string) (int, error) { return 2, nil }
 func (accounts) GetProfile(context.Context, string) (session.Profile, error) {
@@ -270,9 +276,20 @@ func TestCreateOverTheVersionLimitIsA409WithItsOwnCode(t *testing.T) {
 func TestListCarriesTheVersionLimit(t *testing.T) {
 	resp := call(t, owner.String(), http.MethodGet, "/api/v1/projects/"+project.String()+"/versions")
 	var body struct {
-		MaxVersions int `json:"max_versions"`
+		MaxVersions *int `json:"max_versions"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.MaxVersions != 10 {
-		t.Fatalf("max_versions = %d, err %v, want 10", body.MaxVersions, err)
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.MaxVersions == nil || *body.MaxVersions != 10 {
+		t.Fatalf("max_versions = %v, err %v, want 10", body.MaxVersions, err)
+	}
+}
+
+func TestListCarriesNoVersionLimitForAnAdmin(t *testing.T) {
+	resp := call(t, adminAccount.String(), http.MethodGet, "/api/v1/projects/"+project.String()+"/versions")
+	var body map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := body["max_versions"]; !ok || v != nil {
+		t.Fatalf("max_versions = %v (present %v), want null", v, ok)
 	}
 }

@@ -228,8 +228,8 @@ func TestLoadAPISMTPRequireTLSDefault(t *testing.T) {
 func TestLoadAPILimits(t *testing.T) {
 	base := map[string]string{"DATABASE_URL": "p", "VALKEY_ADDR": "v", "APP_ENV": "development"}
 	c, err := LoadAPI(env(base))
-	if err != nil || c.MaxProjectsPerUser != 3 || c.MaxVersionsPerProject != 10 {
-		t.Fatalf("defaults: %d %d %v, want 3 10", c.MaxProjectsPerUser, c.MaxVersionsPerProject, err)
+	if err != nil || c.MaxProjectsPerUser != 3 || c.MaxVersionsPerProject != 36 {
+		t.Fatalf("defaults: %d %d %v, want 3 36", c.MaxProjectsPerUser, c.MaxVersionsPerProject, err)
 	}
 	base["MAX_PROJECTS_PER_USER"], base["MAX_VERSIONS_PER_PROJECT"] = "5", "20"
 	c, err = LoadAPI(env(base))
@@ -238,7 +238,7 @@ func TestLoadAPILimits(t *testing.T) {
 	}
 	base["MAX_PROJECTS_PER_USER"], base["MAX_VERSIONS_PER_PROJECT"] = "", "  "
 	c, err = LoadAPI(env(base))
-	if err != nil || c.MaxProjectsPerUser != 3 || c.MaxVersionsPerProject != 10 {
+	if err != nil || c.MaxProjectsPerUser != 3 || c.MaxVersionsPerProject != 36 {
 		t.Fatalf("empty: %d %d %v, want the defaults", c.MaxProjectsPerUser, c.MaxVersionsPerProject, err)
 	}
 }
