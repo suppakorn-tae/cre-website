@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -20,7 +21,8 @@ import (
 //     token whose live key is missing gets 401.
 //   - session:reg:<account> is a hash of sid → device entry (browser, OS,
 //     network, sign-in time), listed on the sessions page. An entry whose
-//     live key is gone is stale and pruned on the next read.
+//     live key is gone is stale and pruned on the next read. Register writes
+//     the live key before the entry, so a fresh entry always has its key.
 //
 // The sid is the token's random jti. It names a session; it is not a
 // credential, because a token also needs the HMAC signature.
@@ -113,16 +115,54 @@ func (s *Service) Register(ctx context.Context, token string, d Device) error {
 	if err != nil {
 		return err
 	}
-	// Entry first, then the live key: a live session is always listed.
-	if err := s.reg.HSet(ctx, registryKey(c.Sub), c.Jti, b, time.Unix(c.Exp, 0).Sub(now)); err != nil {
-		return fmt.Errorf("session: register: %w", err)
-	}
+	// Live key first, then the entry. List prunes an entry whose live key is
+	// missing, so with the entry first, a List from another request (a second
+	// sign-in, an open sessions page) between the two writes would delete the
+	// entry of a valid session and hide it from "sign out others". A live key
+	// without an entry is harmless: nobody lists it, no cookie is set when
+	// the entry write fails, and the key ends with its idle timeout.
 	if err := s.reg.Set(ctx, liveKey(c.Jti), []byte(strconv.FormatInt(now.Unix(), 10)), s.liveTTL(c, now)); err != nil {
 		return fmt.Errorf("session: register: %w", err)
 	}
+	if err := s.reg.HSet(ctx, registryKey(c.Sub), c.Jti, b, time.Unix(c.Exp, 0).Sub(now)); err != nil {
+		return fmt.Errorf("session: register: %w", err)
+	}
 	// Stale entries cost only space; a failed prune is retried next time.
-	_, _ = s.List(ctx, c.Sub)
+	list, err := s.List(ctx, c.Sub)
+	if err != nil {
+		return nil
+	}
+	s.capDevices(ctx, c.Sub, c.Jti, list)
 	return nil
+}
+
+// MaxDevices is how many sessions one account keeps. A new sign-in over the
+// limit signs out the ones signed in longest ago, so the registry hash, and
+// every list read, stays small.
+const MaxDevices = 20
+
+// capDevices ends the oldest sessions of the account beyond MaxDevices,
+// never the one just registered. Best effort: a failure leaves the extra
+// sessions until the next sign-in.
+func (s *Service) capDevices(ctx context.Context, accountID, keep string, list []Info) {
+	extra := len(list) - MaxDevices
+	if extra <= 0 {
+		return
+	}
+	old := slices.Clone(list)
+	slices.SortStableFunc(old, func(a, b Info) int { return a.SignedInAt.Compare(b.SignedInAt) })
+	var ids []string
+	for _, i := range old {
+		if len(ids) == extra {
+			break
+		}
+		if i.ID != keep {
+			ids = append(ids, i.ID)
+		}
+	}
+	if err := s.drop(ctx, accountID, ids); err != nil {
+		slog.WarnContext(ctx, "session: could not end the oldest sessions over the limit", "error", err)
+	}
 }
 
 // checkLive reads the revoked mark and the live key in one round trip. It
@@ -147,8 +187,9 @@ func (s *Service) checkLive(ctx context.Context, token string, c claims) (int64,
 
 // touch moves the idle deadline, at most once per TouchEvery: most requests
 // write nothing. SET XX never brings back a live key that End or the idle
-// timeout removed meanwhile. A failed write is not an error: the session
-// then ends at its old deadline unless a later request refreshes it.
+// timeout removed meanwhile. A failed write is not an error for the request:
+// the session then ends at its old deadline unless a later request refreshes
+// it, so it is logged (the error only, no token, key or address).
 func (s *Service) touch(ctx context.Context, c claims, last int64) {
 	now := s.now()
 	if now.Sub(time.Unix(last, 0)) < s.cfg.TouchEvery {
@@ -158,7 +199,9 @@ func (s *Service) touch(ctx context.Context, c claims, last int64) {
 	if ttl <= 0 {
 		return
 	}
-	_, _ = s.reg.SetXX(ctx, liveKey(c.Jti), []byte(strconv.FormatInt(now.Unix(), 10)), ttl)
+	if _, err := s.reg.SetXX(ctx, liveKey(c.Jti), []byte(strconv.FormatInt(now.Unix(), 10)), ttl); err != nil {
+		slog.WarnContext(ctx, "session: could not move the idle deadline", "error", err)
+	}
 }
 
 // List returns the live sessions of the account, most recently used first,
