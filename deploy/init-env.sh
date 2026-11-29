@@ -138,6 +138,25 @@ do_check() {
       *) fail "MIGRATE_DATABASE_URL does not use POSTGRES_USER with POSTGRES_PASSWORD" ;;
     esac
   fi
+  # Compose sets TLS with certificate checks (PGSSLMODE=verify-full); a mode
+  # in the URL would win over it, and the database refuses plain connections.
+  # Only the query string counts: every sslmode parameter in it must be
+  # verify-full (a second one after a good one still wins in libpq).
+  for k in DATABASE_URL MIGRATE_DATABASE_URL; do
+    url=${v[$k]:-}
+    query=
+    case $url in *\?*) query=${url#*\?} ;; esac
+    IFS='&' read -ra params <<<"$query"
+    for p in "${params[@]}"; do
+      case $p in
+        sslmode=verify-full) ;;
+        sslmode=*)
+          fail "$k sets sslmode; remove ?sslmode=... (the database needs TLS, compose turns it on)"
+          break
+          ;;
+      esac
+    done
+  done
   case ${v[IMAGE_TAG]:-} in
     '') fail "IMAGE_TAG is missing or empty" ;;
     *CHANGEME*) ;;

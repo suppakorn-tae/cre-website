@@ -72,26 +72,41 @@ policy() { # policy <name> <json>
   expect "policy $1" "$(root PUT "/rustfs/admin/v3/add-canned-policy?name=$1" \
     -H 'Content-Type: application/json' --data-binary "@$tmp/policy.json")" 200
 }
+# urlenc <text>: percent-encodes everything but A-Z a-z 0-9 . _ ~ - (the keys
+# we make are hex, but a user made by hand may have any character).
+urlenc() {
+  rest=$1 enc=
+  while [ -n "$rest" ]; do
+    c=${rest%"${rest#?}"}
+    rest=${rest#?}
+    case $c in
+      [A-Za-z0-9._~-]) enc=$enc$c ;;
+      *) enc=$enc$(printf '%%%02X' "'$c") ;;
+    esac
+  done
+  printf '%s' "$enc"
+}
 user() { # user <access key> <secret key> <policy>
   printf '{"secretKey":"%s","status":"enabled"}' "$2" >"$tmp/user.json"
-  expect "user for $3" "$(root PUT "/rustfs/admin/v3/add-user?accessKey=$1" \
+  expect "user for $3" "$(root PUT "/rustfs/admin/v3/add-user?accessKey=$(urlenc "$1")" \
     --data-binary "@$tmp/user.json")" 200
   expect "attach $3" "$(root PUT \
-    "/rustfs/admin/v3/set-user-or-group-policy?policyName=$3&userOrGroup=$1&isGroup=false")" 200
+    "/rustfs/admin/v3/set-user-or-group-policy?policyName=$3&userOrGroup=$(urlenc "$1")&isGroup=false")" 200
 }
 
-# prune <access key>...: removes every user except the ones given (a key from
-# an older `keys` volume, or one made by hand). The root key is not a listed
-# user. The list is a flat JSON object keyed by access key.
+# prune <access key>...: removes every user except the ones given and the root
+# key (a key from an older `keys` volume, or one made by hand). RustFS 1.0.6
+# does not list the root key as a user; the guard keeps it that way if a later
+# version does. The list is a flat JSON object keyed by access key.
 prune() {
   expect "list users" "$(root GET /rustfs/admin/v3/list-users)" 200
   users=$(grep -oE '"[^"]+":[[:space:]]*\{' "$tmp/body" | sed 's/^"\([^"]*\)".*/\1/' || true)
   # Access keys have no spaces, so splitting on whitespace is safe.
   for u in $users; do
     keep=0
-    for k in "$@"; do [ "$u" = "$k" ] && keep=1; done
+    for k in "$root_ak" "$@"; do [ "$u" = "$k" ] && keep=1; done
     [ "$keep" = 1 ] && continue
-    expect "remove user $u" "$(root DELETE "/rustfs/admin/v3/remove-user?accessKey=$u")" 200
+    expect "remove user $u" "$(root DELETE "/rustfs/admin/v3/remove-user?accessKey=$(urlenc "$u")")" 200
     echo "s3-init: removed user $u"
   done
 }

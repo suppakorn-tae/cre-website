@@ -52,7 +52,7 @@ same "s3-init makes the app key the api uses" "$k/api/s3_secret_key" "$k/s3-init
 same "backup gets the mirror key" "$k/backup/s3_secret_key" "$k/s3-init/mirror_secret_key"
 differ "the mirror key is not the app key" "$k/backup/s3_access_key" "$k/api/s3_access_key"
 if grep -qx "10001 $k/api/.valkey_password.tmp" "$CHOWN_LOG" && grep -qx "1001 $k/gotenberg/.password.tmp" "$CHOWN_LOG" &&
-  grep -qx "999 $k/backup/.s3_secret_key.tmp" "$CHOWN_LOG" && grep -qx "0 $k/valkey" "$CHOWN_LOG"; then
+  grep -qx "999 $k/backup/.s3_secret_key.tmp" "$CHOWN_LOG" && grep -qx "999 $k/valkey" "$CHOWN_LOG" && grep -qx "0 $k/caddy/ca" "$CHOWN_LOG"; then
   ok "each folder belongs to its service's user"
 else
   fail "each folder belongs to its service's user: $(head -c 300 "$CHOWN_LOG")"
@@ -75,6 +75,87 @@ same "rotate keeps the app s3 access key" "$work/ak_before" "$k/api/s3_access_ke
 same "rotate keeps the mirror s3 access key" "$work/mak_before" "$k/backup/s3_access_key"
 same "s3-init sees the same app access key" "$k/api/s3_access_key" "$k/s3-init/app_access_key"
 if run_keys bogus; then fail "keys refuses an unknown argument"; else ok "keys refuses an unknown argument"; fi
+
+# ---- internal TLS (ASVS V12.3.1, V12.3.3, V12.3.4)
+ca="$k/api/ca/ca.crt"
+for s in api web db valkey gotenberg; do
+  crt="$k/$s/tls/tls.crt"
+  if openssl verify -CAfile "$ca" "$crt" >/dev/null 2>&1; then ok "$s certificate is signed by the CA"; else
+    fail "$s certificate is signed by the CA"
+  fi
+  if openssl x509 -in "$crt" -noout -ext subjectAltName 2>/dev/null | grep -qx "    DNS:$s"; then
+    ok "$s certificate names only $s"
+  else
+    fail "$s certificate names only $s"
+  fi
+  if [ "$(stat -c %a "$k/$s/tls/tls.key")" = 400 ]; then ok "$s key is mode 400"; else fail "$s key is mode 400"; fi
+done
+if openssl verify -CAfile "$ca" "$k/rustfs/tls/rustfs_cert.pem" >/dev/null 2>&1 && [ -s "$k/rustfs/tls/rustfs_key.pem" ]; then
+  ok "rustfs gets its certificate under the names it looks for"
+else
+  fail "rustfs gets its certificate under the names it looks for"
+fi
+for s in api worker web caddy migrate valkey gotenberg rustfs s3-init backup; do
+  if cmp -s "$ca" "$k/$s/ca/ca.crt"; then ok "$s gets the CA certificate"; else fail "$s gets the CA certificate"; fi
+done
+for s in worker caddy migrate s3-init backup; do
+  if [ -e "$k/$s/tls" ]; then fail "$s (a client only) gets no server key"; else ok "$s (a client only) gets no server key"; fi
+done
+if find "$k" -path "$k/.master" -prune -o -name 'ca.key' -print | grep -q .; then
+  fail "the CA key stays in the master folder"
+else
+  ok "the CA key stays in the master folder"
+fi
+# The name constraint: even with the CA key, a certificate for another name
+# does not verify.
+m="$k/.master/tls/ca"
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=evil" \
+  -keyout "$work/evil.key" -out "$work/evil.csr" 2>/dev/null
+printf 'subjectAltName=DNS:accounts.google.com\n' >"$work/evil.ext"
+openssl x509 -req -in "$work/evil.csr" -CA "$m/ca.crt" -CAkey "$m/ca.key" -set_serial 7 -days 1 \
+  -extfile "$work/evil.ext" -out "$work/evil.crt" 2>/dev/null
+if openssl verify -CAfile "$ca" "$work/evil.crt" >/dev/null 2>&1; then
+  fail "the CA cannot vouch for an outside name"
+else
+  ok "the CA cannot vouch for an outside name"
+fi
+# A name constraint limits only the name types it lists: a certificate with
+# an IP, email or URI name (next to an allowed DNS name) must not verify either.
+for san in "DNS:api,IP:10.0.0.5" "DNS:api,IP:::1" "DNS:api,email:ops@example.com" "DNS:api,URI:https://example.com/x" "IP:10.0.0.5"; do
+  printf 'subjectAltName=%s\n' "$san" >"$work/evil.ext"
+  openssl x509 -req -in "$work/evil.csr" -CA "$m/ca.crt" -CAkey "$m/ca.key" -set_serial 8 -days 1 \
+    -extfile "$work/evil.ext" -out "$work/evil.crt" 2>/dev/null
+  if openssl verify -CAfile "$ca" "$work/evil.crt" >/dev/null 2>&1; then
+    fail "the CA cannot vouch for $san"
+  else
+    ok "the CA cannot vouch for $san"
+  fi
+done
+printf 'subjectAltName=DNS:api\n' >"$work/evil.ext"
+openssl x509 -req -in "$work/evil.csr" -CA "$m/ca.crt" -CAkey "$m/ca.key" -set_serial 9 -days 1 \
+  -extfile "$work/evil.ext" -out "$work/evil.crt" 2>/dev/null
+if openssl verify -CAfile "$ca" "$work/evil.crt" >/dev/null 2>&1; then
+  ok "the CA still vouches for a service name"
+else
+  fail "the CA still vouches for a service name"
+fi
+# A crash between the two moves that replace the CA leaves a key that does not
+# match the certificate; the next run makes a new CA instead of stopping.
+cp "$m/ca.crt" "$work/ca-before"
+openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 5 -subj "/CN=other" \
+  -keyout "$m/ca.key" -out "$work/other.crt" 2>/dev/null
+if run_keys; then ok "keys heals a CA key that does not match its certificate"; else fail "keys heals a mismatched CA key: $(cat "$work/out")"; fi
+differ "the healed CA is a new one" "$work/ca-before" "$m/ca.crt"
+cp "$k/api/tls/tls.crt" "$work/crt-before"
+run_keys
+same "a second run keeps the certificates" "$work/crt-before" "$k/api/tls/tls.crt"
+run_keys rotate-tls
+differ "rotate-tls makes new certificates" "$work/crt-before" "$k/api/tls/tls.crt"
+if openssl verify -CAfile "$k/web/ca/ca.crt" "$k/api/tls/tls.crt" >/dev/null 2>&1; then
+  ok "after rotate-tls the new CA signs the new certificates"
+else
+  fail "after rotate-tls the new CA signs the new certificates"
+fi
 
 # ---- valkey-start.sh
 run="$work/run"
@@ -105,6 +186,20 @@ else
   ok "valkey-start refuses a missing password"
 fi
 
+# ---- web/server-tls.mjs: both variables or neither (it must not fall back to
+# plain HTTP when one is missing)
+preload="$here/../../web/server-tls.mjs"
+if command -v node >/dev/null 2>&1; then
+  crt="$k/api/tls/tls.crt"
+  key="$k/api/tls/tls.key"
+  if WEB_TLS_CERT_FILE="$crt" node "$preload" >/dev/null 2>&1; then fail "server-tls stops with only the certificate set"; else ok "server-tls stops with only the certificate set"; fi
+  if WEB_TLS_KEY_FILE="$key" node "$preload" >/dev/null 2>&1; then fail "server-tls stops with only the key set"; else ok "server-tls stops with only the key set"; fi
+  if node "$preload" >/dev/null 2>&1; then ok "server-tls does nothing with neither set"; else fail "server-tls does nothing with neither set"; fi
+  if WEB_TLS_CERT_FILE="$crt" WEB_TLS_KEY_FILE="$key" node "$preload" >/dev/null 2>&1; then ok "server-tls loads with both set"; else fail "server-tls loads with both set"; fi
+else
+  echo "skip server-tls (no node)"
+fi
+
 # ---- s3-init.sh, against a stub curl that records what it is asked
 cat >"$work/bin/curl" <<'EOF'
 #!/bin/sh
@@ -130,6 +225,10 @@ case $url in
   */list-users) cat "$S3_USERS" >"$out" ;;
   *) : >"$out" ;;
 esac
+if [ "$method" = DELETE ] && [ -n "${S3_FAIL_DELETE:-}" ]; then
+  echo 500
+  exit 0
+fi
 case $url in
   *list-type=2*) case $url in *prefix=*) echo 200 ;; *) echo 403 ;; esac ;;
   *-s3-init-probe) echo 403 ;;
@@ -149,15 +248,23 @@ run_s3() {
 }
 app_ak=$(cat "$k/s3-init/app_access_key")
 mir_ak=$(cat "$k/s3-init/mirror_access_key")
-printf '{"%s":{"policyName":"cre-app","status":"enabled"},"%s":{"policyName":"cre-mirror","status":"enabled"},"oldapp1":{"policyName":"cre-app","status":"enabled","updatedAt":"x"},"oldmir1":{"status":"enabled"}}' \
+printf '{"%s":{"policyName":"cre-app","status":"enabled"},"%s":{"policyName":"cre-mirror","status":"enabled"},"oldapp1":{"policyName":"cre-app","status":"enabled","updatedAt":"x"},"oldmir1":{"status":"enabled"},"rootak":{"status":"enabled"},"odd+key&1":{"status":"enabled"}}' \
   "$app_ak" "$mir_ak" >"$S3_USERS"
 if run_s3; then ok "s3-init runs"; else fail "s3-init runs: $(cat "$work/out")"; fi
 removed=$(grep -c '^DELETE .*remove-user' "$S3_LOG")
-if grep -q 'DELETE .*remove-user?accessKey=oldapp1$' "$S3_LOG" && grep -q 'DELETE .*remove-user?accessKey=oldmir1$' "$S3_LOG" && [ "$removed" = 2 ]; then
+if grep -q 'DELETE .*remove-user?accessKey=oldapp1$' "$S3_LOG" && grep -q 'DELETE .*remove-user?accessKey=oldmir1$' "$S3_LOG" && [ "$removed" = 3 ]; then
   ok "s3-init removes the users it did not set, and only those"
 else
   fail "s3-init removes the users it did not set: $(cat "$S3_LOG")"
 fi
+if grep -q 'remove-user?accessKey=rootak$' "$S3_LOG"; then fail "s3-init never removes the root key"; else ok "s3-init never removes the root key"; fi
+if grep -q 'DELETE .*remove-user?accessKey=odd%2Bkey%261$' "$S3_LOG"; then
+  ok "s3-init encodes the access key in the remove call"
+else
+  fail "s3-init encodes the access key in the remove call: $(grep DELETE "$S3_LOG")"
+fi
+if S3_FAIL_DELETE=1 run_s3; then fail "s3-init exits non-zero when a user cannot be removed"; else ok "s3-init exits non-zero when a user cannot be removed"; fi
+if grep -q 'remove user' "$work/out"; then ok "s3-init says which removal failed"; else fail "s3-init says which removal failed: $(cat "$work/out")"; fi
 printf '{}' >"$S3_USERS"
 run_s3
 if grep -q 'remove-user' "$S3_LOG"; then fail "s3-init removes nothing from an empty list"; else ok "s3-init removes nothing from an empty list"; fi

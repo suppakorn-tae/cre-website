@@ -291,6 +291,7 @@ func TestValkeyURL(t *testing.T) {
 		{"no auth", map[string]string{}, "redis://valkey:6379"},
 		{"acl user", map[string]string{"VALKEY_USERNAME": "api", "VALKEY_PASSWORD": "p@ss/w:rd"}, "redis://api:p%40ss%2Fw%3Ard@valkey:6379"},
 		{"password only", map[string]string{"VALKEY_PASSWORD": "pw"}, "redis://:pw@valkey:6379"},
+		{"tls", map[string]string{"VALKEY_TLS": "true", "VALKEY_USERNAME": "api", "VALKEY_PASSWORD": "pw"}, "rediss://api:pw@valkey:6379"},
 		{"url kept", map[string]string{"VALKEY_ADDR": "redis://valkey:6379/2", "VALKEY_USERNAME": "w", "VALKEY_PASSWORD": "pw"}, "redis://w:pw@valkey:6379/2"},
 		{"url with its own user kept", map[string]string{"VALKEY_ADDR": "rediss://u:p@host:6380/0"}, "rediss://u:p@host:6380/0"}, //nolint:gosec // G101: test fixture
 	} {
@@ -370,5 +371,20 @@ func TestLoadAPIRejectsBadIdleTimeout(t *testing.T) {
 				t.Fatalf("want an idle timeout error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestLoadAPITLSFilesGoTogether(t *testing.T) {
+	vars := map[string]string{
+		"DATABASE_URL": "p", "VALKEY_ADDR": "v:1", "APP_ENV": "development",
+		"TLS_CERT_FILE": "/run/cre/tls/tls.crt",
+	}
+	if _, err := LoadAPI(env(vars)); err == nil || !strings.Contains(err.Error(), "TLS_CERT_FILE and TLS_KEY_FILE") {
+		t.Fatalf("want a TLS pair error, got %v", err)
+	}
+	vars["TLS_KEY_FILE"] = "/run/cre/tls/tls.key"
+	c, err := LoadAPI(env(vars))
+	if err != nil || c.TLSCertFile == "" || c.TLSKeyFile == "" {
+		t.Fatalf("got %+v, %v", c, err)
 	}
 }

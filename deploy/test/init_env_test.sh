@@ -41,8 +41,8 @@ pg=$(get POSTGRES_PASSWORD $f)
 app=$(get APP_DB_PASSWORD $f)
 t "db passwords differ" test "$pg" != "$app"
 t "BACKUP_CIPHER_PASS >= 16" test "${#pg}" -ge 16
-t "DATABASE_URL has the app password" test "$(get DATABASE_URL $f)" = "postgres://cre_app:$app@db:5432/cre?sslmode=disable"
-t "MIGRATE_DATABASE_URL has the owner password" test "$(get MIGRATE_DATABASE_URL $f)" = "postgres://cre_owner:$pg@db:5432/cre?sslmode=disable"
+t "DATABASE_URL has the app password" test "$(get DATABASE_URL $f)" = "postgres://cre_app:$app@db:5432/cre"
+t "MIGRATE_DATABASE_URL has the owner password" test "$(get MIGRATE_DATABASE_URL $f)" = "postgres://cre_owner:$pg@db:5432/cre"
 t "domain fills PUBLIC_BASE_URL" test "$(get PUBLIC_BASE_URL $f)" = https://example.com
 t "domain fills SITE_ADDRESS" test "$(get SITE_ADDRESS $f)" = example.com
 t "no CHANGEME left in generated keys" bash -c '! grep -E "^(SESSION_SECRET|POSTGRES_PASSWORD|APP_DB_PASSWORD|S3_ACCESS_KEY|S3_SECRET_KEY|BACKUP_CIPHER_PASS|DATABASE_URL|MIGRATE_DATABASE_URL)=.*CHANGEME" .env.prod'
@@ -109,6 +109,12 @@ rule equal "s/^APP_DB_PASSWORD=.*/APP_DB_PASSWORD=$ppw/" "are equal"
 rule escaping "s/^APP_DB_PASSWORD=.*/APP_DB_PASSWORD=ab@c\\/d/" "URL escaping"
 rule url-mismatch "s/^DATABASE_URL=.*/DATABASE_URL=postgres:\\/\\/cre_app:other@db:5432\\/cre/" "DATABASE_URL does not"
 rule migrate-mismatch "s/^MIGRATE_DATABASE_URL=.*/MIGRATE_DATABASE_URL=postgres:\\/\\/cre_owner:other@db:5432\\/cre/" "MIGRATE_DATABASE_URL does not"
+rule sslmode-disable "s/^\(DATABASE_URL=.*\)$/\1?sslmode=disable/" "DATABASE_URL sets sslmode"
+rule sslmode-twice "s/^\(DATABASE_URL=.*\)$/\1?sslmode=disable\&sslmode=verify-full/" "DATABASE_URL sets sslmode"
+rule sslmode-after-option "s/^\(MIGRATE_DATABASE_URL=.*\)$/\1?application_name=x\&sslmode=require/" "MIGRATE_DATABASE_URL sets sslmode"
+mk r_ssl_ok.env "s/^\(DATABASE_URL=.*\)$/\1?sslmode=verify-full/"
+bash "$script" --check r_ssl_ok.env >/dev/null 2>&1
+t "check accepts sslmode=verify-full" test $? -eq 0
 rule short-session "s/^SESSION_SECRET=.*/SESSION_SECRET=abc/" "SESSION_SECRET is shorter"
 rule short-cipher "s/^BACKUP_CIPHER_PASS=.*/BACKUP_CIPHER_PASS=abc/" "BACKUP_CIPHER_PASS is shorter"
 rule idle-typo "s/^SESSION_IDLE_TIMEOUT=.*/SESSION_IDLE_TIMEOUT=30min/" "SESSION_IDLE_TIMEOUT is not a duration"
