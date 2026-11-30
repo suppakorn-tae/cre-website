@@ -4,8 +4,8 @@ name: ci-e2e
 # pull request needs, so both jobs always report: a skipped job shows as skipped,
 # which a required check counts as success. e2e-mock holds the axe gate (WCAG 2.2
 # AA): a web change that adds a violation fails it. ci-ok lives in another workflow
-# and cannot wait for this one, so Tae adds the check name `e2e-mock` to the
-# required checks of main.
+# and cannot wait for this one, so `e2e`, `e2e-mock` and `zap` are required checks
+# of main by their own names (docs/runbooks/ci.md).
 on:
   pull_request:
   schedule:

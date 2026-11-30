@@ -245,6 +245,7 @@ Each limit has the form `<NAME>_LIMIT` requests per `<NAME>_WINDOW`.
 | `RL_GOOGLE_IP`             | `/auth/google/*`               | IP          | 30 per 15 min  |
 | `RL_ACCOUNT_PASSWORD`      | change password, unlink Google | account     | 10 per 15 min  |
 | `RL_ACCOUNT_DELETE`        | `DELETE /account`              | account     | 5 per 15 min   |
+| `RL_ACCOUNT_SESSIONS`      | sign out a device or others    | account     | 30 per 15 min  |
 | `RL_ACCOUNT_SESSIONS_LIST` | `GET /account/sessions`        | account     | 120 per 15 min |
 | `RL_REPORT_REQUEST`        | `POST .../reports`             | account     | 10 per 10 min  |
 
