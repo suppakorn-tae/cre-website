@@ -55,9 +55,13 @@ Skip step 4 if you only use way B or D2. Skip step 6 if you only use way B, D or
 
    Check: `corepack pnpm -v` prints the version named in `package.json`.
 
-3. Install Go. The version is in `backend/go.mod`; Go downloads the toolchain it names.
+3. Install Go 1.27 or newer ([go.dev/dl](https://go.dev/dl/)). `backend/go.mod` names the exact toolchain (`toolchain go1.27.4`); Go downloads it the first time you run a command in `backend/`.
 
-   Check: `go version` prints Go 1.27 or newer.
+   ```sh
+   cd backend && go version && cd ..
+   ```
+
+   Check: it prints `go version go1.27.4` or the newer toolchain `go.mod` names.
 
 4. Install Docker Engine 28 or newer with Compose 2.32 or newer. Older ones fail while they copy the secret files into the containers.
 
@@ -350,7 +354,7 @@ Needs: Docker, ports 80 and 443 free (stop way A first). The stack has its own t
 #### OWASP ZAP scan (passive)
 
 Goal: scan the running e2e stack without attacking it.
-Needs: the e2e stack up (D1 step 2), Docker, `python3`, Playwright's browser (the signed-in scan signs in with it). The first run pulls the ZAP image.
+Needs: the e2e stack up (D1 step 2), Docker, `python3`, Playwright's browser (the signed-in scan signs in with it). The first run pulls the ZAP image (`zaproxy/zap-stable`).
 
 1. Run the scan from the repo root.
 

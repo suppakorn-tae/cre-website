@@ -4,7 +4,7 @@ Run production from a release. CI builds the images, the server pulls them, and 
 Running on your own machine instead? See [dev.md](dev.md).
 Long background (secrets, TLS, settings, by-hand steps) is in [deploy-reference.md](deploy-reference.md).
 
-Spec: Architecture v2.3 with decisions v2.16 (Stack, Networking, Backup and recovery, Kubernetes-readiness 1 and 6).
+Spec: Architecture v2.3 with decisions v2.16 (Stack, Networking, Backup and recovery, Kubernetes-readiness 1 and 6; v2.13 fixed the domain, Brevo and the S3-compatible backup repository).
 Files: [`compose.prod.yaml`](../../deploy/compose/compose.prod.yaml), [`Caddyfile.prod`](../../deploy/compose/Caddyfile.prod), [`env.prod.example`](../../deploy/compose/env.prod.example), [`release.yml`](../../.github/workflows/release.yml).
 
 ## Start here
@@ -15,6 +15,7 @@ Files: [`compose.prod.yaml`](../../deploy/compose/compose.prod.yaml), [`Caddyfil
 | Make a version from the commit staging liked | [Cut a release](#cut-a-release)                      |
 | Put a version on the server                  | [Deploy a version](#deploy-a-version)                |
 | Go back to the previous version              | [Roll back](#roll-back)                              |
+| Serve visitors over IPv6                     | [Enable IPv6 (optional)](#enable-ipv6-optional)      |
 | Fix an error                                 | [Troubleshooting](#troubleshooting)                  |
 | Look up a detail                             | [deploy-reference.md](deploy-reference.md#contents)  |
 | Restore data, or handle a security event     | [restore.md](restore.md), [incident.md](incident.md) |
@@ -77,7 +78,7 @@ Run commands on the server, from the repository root, unless a step says otherwi
 
    Check: it prints `Login Succeeded`.
 
-4. Point the domain at the server: `A` (and `AAAA` for IPv6) records for `conriskexpert.com`. Caddy gets its Let's Encrypt certificate on first start ([details](deploy-reference.md#dns-and-tls)).
+4. Point the domain at the server: an `A` record for `conriskexpert.com`. Add no `AAAA` record yet: IPv6 visitors would show Docker's gateway address until you [enable IPv6](#enable-ipv6-optional). Caddy gets its Let's Encrypt certificate on first start ([details](deploy-reference.md#dns-and-tls)).
 
    ```sh
    dig +short conriskexpert.com
@@ -100,6 +101,8 @@ Run commands on the server, from the repository root, unless a step says otherwi
    ```
 
    Answer the prompts: the ACME e-mail, the registry and the image tag, then `SMTP_USER` and `SMTP_PASSWORD` (step 5) and `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (step 6). Fill the backup values now or in step 9.
+
+   A value must be plain (letters, digits and `. _ ~ : / @ % + , = ? -`); the script refuses others, and `--check` flags them in an existing file ([why](deploy-reference.md#value-rules)).
 
    Check: `deploy/init-env.sh --check` lists only the values you have not filled yet. After step 9 it prints `.env.prod ok`.
 
@@ -192,6 +195,8 @@ Run commands on the server, from the repository root.
    deploy/upgrade.sh --dry-run v1.4.0
    ```
 
+   `deploy/upgrade.sh --help` lists every option.
+
    Check: it prints the plan and exits 0. New required settings are listed with `STOP: add the required settings first`; add them before step 4 ([how](deploy-reference.md#new-settings-between-versions)).
 
 3. Open a terminal that survives a dropped SSH session. After a drop, `tmux attach -t upgrade`.
@@ -208,6 +213,8 @@ Run commands on the server, from the repository root.
    deploy/upgrade.sh v1.4.0
    ```
 
+   The first upgrade to a version with the client-address fix (#359) recreates `private-net` and the containers on it, so expect a short outage ([details](deploy-reference.md#client-address-and-private-net)). If Compose refuses ("active endpoints"), run `deploy/backup/deploy.sh down` once, never with `-v`, then `deploy/upgrade.sh v1.4.0` again.
+
    Check: it ends with `==> Done`, the previous and the new version, the four `IMAGE_DIGEST_*` lines, and exit code 0. Other exit codes: [upgrade.sh stops](#upgradesh-stops).
 
 5. Verify from the server.
@@ -220,14 +227,22 @@ Run commands on the server, from the repository root.
 
    Check: HTTP 200. Every service is healthy and `keys`, `s3-init` and `migrate` exited with 0. The last log line shows the version and four digests, each `...@sha256:` as in the container images.
 
-6. After the first deploy, and after changes to mail, Google or backup, check the app.
+6. After the first deploy with the client-address fix (#359), and after any change to the internal network, check that the app sees the visitor's address, not Docker's.
+
+   ```sh
+   deploy/backup/deploy.sh logs api | grep "TRUSTED_PROXIES is empty"
+   ```
+
+   Check: it prints nothing. Then sign in from your own machine: `/account/devices` shows your network (IPv4 /24 or IPv6 /48) for this device, not a `172.x` address. Sessions and audit rows from before keep the Docker address; only new sign-ins are right. Otherwise see [the devices page shows a Docker address](#the-devices-page-shows-a-docker-address).
+
+7. After the first deploy, and after changes to mail, Google or backup, check the app.
 
    - Sign up with an e-mail address. Check: the OTP arrives (see Brevo's transactional logs if not).
    - Sign in with Google. Check: the callback returns to the app.
    - Database roles: run the [check](deploy-reference.md#database-roles). Check: the api and worker connect as `cre_app`.
    - Backup: `deploy/backup/deploy.sh exec backup pgbackrest --stanza=cre info`. Check: it shows a full backup in repo1. Then run the restore check in [restore.md](restore.md).
 
-Done when: steps 4 to 6 pass.
+Done when: steps 4 to 7 pass.
 
 Stop or undo:
 
@@ -271,6 +286,77 @@ Notes:
 - **Migrations are forward only.** If the bad release ran one, restoring the old images is not enough: restore from backup ([restore.md](restore.md)) or ship a fix forward. `upgrade.sh` refuses any target that lacks a migration file the checkout has (also for an older version you name, and for a hotfix tag cut from an older release), and lists those files. Add `--force` only when you know that version works with the newer schema.
 - Without the script: set `IMAGE_TAG` to the previous version and run the by-hand steps again ([What upgrade.sh does, by hand](deploy-reference.md#what-upgradesh-does-by-hand), steps 2 to 7).
 
+## Enable IPv6 (optional)
+
+Goal: visitors on IPv6 reach the site, and the devices page and the audit log show their own network.
+Needs: the site already runs ([Deploy a version](#deploy-a-version)), a public IPv6 address on the host with ports 80 and 443 open to it, Docker Engine 28 or newer, and `sudo`. Run commands on the server.
+
+Until you do all of this, keep the `AAAA` record out of DNS. Without the two Docker settings in step 2, an IPv6 visitor reaches Caddy through Docker's proxy and shows Docker's gateway address in the sessions and the audit log. That is why no `AAAA` record is published today. IPv4 visitors are not affected either way. Why: [IPv6 on public-net](deploy-reference.md#ipv6-on-public-net).
+
+1. Check that the host has a public IPv6 address.
+
+   ```sh
+   ip -6 addr show scope global
+   ```
+
+   Check: it lists an `inet6` address that is not `fd..` or `fe80::`.
+
+2. Set the Docker daemon. Add these two keys to `/etc/docker/daemon.json`, next to any keys already there (the file is JSON: commas between keys, none after the last).
+
+   ```json
+   {
+     "ip6tables": true,
+     "userland-proxy": false
+   }
+   ```
+
+   `ip6tables` lets Docker write the IPv6 forwarding rules (current Docker does by default; the line makes it explicit). `userland-proxy: false` makes the kernel forward published ports, which keeps the visitor's address. You do not need `ipv6` or `fixed-cidr-v6`: they only change Docker's default bridge, which this stack does not use.
+
+   Restart Docker. Every container on the host restarts, so this is a short outage. Containers here have `restart: always`; check the services come back.
+
+   ```sh
+   sudo systemctl restart docker
+   deploy/backup/deploy.sh ps -a
+   ```
+
+   Check: every service is healthy again, and `docker info | grep EnableUserlandProxy` prints `EnableUserlandProxy: false` (on Docker 28, which does not print it, `pgrep -a docker-proxy` prints nothing after step 4).
+
+3. Turn the flag on in `.env.prod`. `PUBLIC_NET_SUBNET6` is optional; change it only if the host already uses `fd00:c4e:1::/64`.
+
+   ```sh
+   echo 'PUBLIC_NET_IPV6=true' >> .env.prod
+   ```
+
+   Check: `deploy/init-env.sh --check` prints `.env.prod ok`.
+
+4. Deploy. `up -d` recreates `public-net` and Caddy (a few seconds). The certificate is kept in the `caddy-data` volume. Later `upgrade.sh` runs keep the flag.
+
+   ```sh
+   deploy/backup/deploy.sh up -d
+   ```
+
+   Check: no `warning: PUBLIC_NET_IPV6 is on but the Docker daemon still has the userland proxy`, `docker network inspect cre_public-net --format '{{.EnableIPv6}}'` prints `true`, and `curl -fsS https://conriskexpert.com/api/v1/healthz` returns 200.
+
+5. Add the `AAAA` record for `conriskexpert.com` with the host's public IPv6 address from step 1.
+
+   ```sh
+   dig +short AAAA conriskexpert.com
+   ```
+
+   Check: it prints that address (after the record's TTL).
+
+6. Check from outside, on a machine with IPv6.
+
+   ```sh
+   curl -6 -fsS https://conriskexpert.com/api/v1/healthz
+   ```
+
+   Check: HTTP 200. Then sign in over IPv6 and open `/account/devices`. The current device shows your IPv6 network (a `/48`, such as `2001:db8:1234::/48`), not `172.x` and not `fd00:c4e:1::1`. If it shows the gateway, see [the devices page shows a Docker address](#the-devices-page-shows-a-docker-address).
+
+Done when: step 6 passes.
+
+Undo: delete the `AAAA` record, remove `PUBLIC_NET_IPV6` from `.env.prod` and run `deploy/backup/deploy.sh up -d`. Leave the daemon settings.
+
 ## Troubleshooting
 
 Find the message, read the cause, apply the fix. Service logs: `deploy/backup/deploy.sh logs --tail 50 <service>`.
@@ -312,6 +398,18 @@ Find the message, read the cause, apply the fix. Service logs: `deploy/backup/de
 | `/api/v1/auth/google/*` answers 503 `google_unavailable`               | `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is empty.            | Set both in `.env.prod`, then `deploy/backup/deploy.sh up -d`. See [Google sign-in](deploy-reference.md#google-sign-in).    |
 | A PDF report ends as failed or "timed out", or Gotenberg exits at boot | Chromium or the render is slower than the limits.                 | [Gotenberg or PDF reports fail](#gotenberg-or-pdf-reports-fail).                                                            |
 | Something is wrong and may be an attack                                | A security event.                                                 | [incident.md](incident.md).                                                                                                 |
+
+#### The devices page shows a Docker address
+
+`/account/devices` (or an audit row) shows `172.x` or `fd00:c4e:1::` instead of the visitor's network.
+
+| Cause                                                                                                                                                         | How to tell                                                                                                                                      | Fix                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A version from before the client-address fix (#359), or the stack was never recreated after it                                                                | `deploy/backup/deploy.sh logs api \| grep "TRUSTED_PROXIES is empty"` prints a line                                                              | [Deploy a version](#deploy-a-version) with a version that has the fix. If Compose refuses ("active endpoints"), `deploy/backup/deploy.sh down` once (never `-v`), then `up -d`. |
+| The visitor came over IPv6 and the Docker daemon lacks the IPv6 settings                                                                                      | Only IPv6 visitors show the address, and it is the gateway of `public-net` (`172.x.0.1`)                                                         | [Enable IPv6](#enable-ipv6-optional): set `ip6tables` and `userland-proxy: false`, restart Docker, set `PUBLIC_NET_IPV6=true`. Until then remove the `AAAA` record.             |
+| `CADDY_PRIVATE_IP`, `PRIVATE_NET_SUBNET` and `PRIVATE_NET_RANGE` were not moved together, or `TRUSTED_PROXIES` was set to another address in an override file | `deploy/backup/deploy.sh config \| grep -E 'TRUSTED_PROXIES\|ipv4_address'` shows `TRUSTED_PROXIES` other than Caddy's `ipv4_address` plus `/32` | Set all three overrides together ([the rule](deploy-reference.md#client-address-and-private-net)), drop any `TRUSTED_PROXIES` override, then `deploy/backup/deploy.sh up -d`.   |
+
+Rows written before the fix keep the Docker address. Only new sign-ins are right.
 
 ### Gotenberg or PDF reports fail
 

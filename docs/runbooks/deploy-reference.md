@@ -12,6 +12,8 @@ Background for the [deploy runbook](deploy.md). The runbook has the steps; this 
 - [Database roles](#database-roles)
 - [Clock](#clock)
 - [DNS and TLS](#dns-and-tls)
+- [Client address and private-net](#client-address-and-private-net)
+- [IPv6 on public-net](#ipv6-on-public-net)
 - [Brevo (OTP e-mail)](#brevo-otp-e-mail)
 - [Google sign-in](#google-sign-in)
 - [Logs](#logs)
@@ -55,6 +57,8 @@ By hand instead: copy `deploy/compose/env.prod.example` to `.env.prod`, `chmod 6
 ### Value rules
 
 `deploy/backup/deploy.sh` loads the env file by sourcing it in a shell, so a value must be plain: letters, digits and `. _ ~ : / @ % + , = ? -` only. `init-env.sh` rejects an answer with a space, quote, `$`, backtick, `;`, `&`, `|`, `<`, `>`, parentheses, backslash, CR or LF. It names the key, never the value. Secrets from Google and Brevo are normally plain; if one is not, regenerate it.
+
+`deploy/init-env.sh --check` flags such a value in an existing file too, so a hand edit is caught before `pull` and `up`.
 
 Database settings (such as `DATABASE_URL`) come from the same file. The example shows the shape.
 
@@ -214,11 +218,46 @@ Check: `timedatectl` shows `System clock synchronized: yes` and `NTP service: ac
 
 ## DNS and TLS
 
-1. Add `A` (and `AAAA` if the host has IPv6) records for `conriskexpert.com` pointing to the server.
+1. Add an `A` record for `conriskexpert.com` pointing to the server. Add an `AAAA` record only after [IPv6 is enabled](deploy.md#enable-ipv6-optional); before that, IPv6 visitors show Docker's gateway address.
 2. Open ports 80 and 443 to the internet. Nothing else is published.
 3. Caddy gets a Let's Encrypt certificate on first start (`ACME_EMAIL` in `.env.prod`). The `caddy-data` volume keeps it; do not delete the volume.
 
 Check: `dig +short conriskexpert.com` prints the server address.
+
+## Client address and private-net
+
+The api records the visitor's network in each session (the devices page) and the visitor's address in each audit row, and rate limits by it. It reads the address from `X-Forwarded-For` only when the request comes from `TRUSTED_PROXIES`. Compose sets that to Caddy's fixed address on `private-net` (`CADDY_PRIVATE_IP`, default `172.30.0.2`) as a single `/32`, so no other container (web, for one) can forge a client address. Caddy replaces any `X-Forwarded-For` the visitor sent.
+
+For this, `private-net` has a fixed subnet (`PRIVATE_NET_SUBNET`, default `172.30.0.0/24`). Other containers take addresses only from `PRIVATE_NET_RANGE` (default `172.30.0.128/25`), so Caddy's address is free whatever order they start in.
+
+Notes for the upgrade that brings this in (#359):
+
+- `up -d` recreates `private-net`, because its subnet is now fixed, and the containers on it. Expect a short outage. If your Compose refuses to remove the network ("active endpoints"), run `deploy/backup/deploy.sh down` once, then `deploy/backup/deploy.sh up -d`. Never run `down -v`: it deletes the volumes (database, certificates, uploads).
+- Sessions and `audit_log` rows written before keep the Docker address. Nothing rewrites them. New sign-ins are right.
+- Keep the defaults unless `172.30.0.0/24` clashes with a network on the host or its VPN. Then set `PRIVATE_NET_SUBNET`, `PRIVATE_NET_RANGE` and `CADDY_PRIVATE_IP` together in `.env.prod`: the range inside the subnet, Caddy's address inside the subnet and outside the range. `TRUSTED_PROXIES` follows `CADDY_PRIVATE_IP`; do not set it by hand. Changing them later recreates the network the same way.
+- Check after the deploy:
+
+  ```sh
+  deploy/backup/deploy.sh logs api | grep "TRUSTED_PROXIES is empty"
+  ```
+
+  It must print nothing. Then sign in and open `/account/devices`: the current device shows your network, not `172.x`. If not, see [the devices page shows a Docker address](deploy.md#the-devices-page-shows-a-docker-address).
+
+## IPv6 on public-net
+
+`public-net` is the one network Caddy publishes ports on. The deploy turns IPv6 on there only when `PUBLIC_NET_IPV6=true` is in `.env.prod`: `deploy.sh` then adds [`compose.ipv6.yaml`](../../deploy/compose/compose.ipv6.yaml), which sets `enable_ipv6` and a ULA subnet (`PUBLIC_NET_SUBNET6`, default `fd00:c4e:1::/64`, private and never routed). `private-net` has IPv4 only, so the two cannot overlap.
+
+Why the gateway shows up without it. Docker publishes `[::]:443` too. With no IPv6 on the network, the userland proxy (`docker-proxy`) accepts the IPv6 connection and opens a new IPv4 one to Caddy, so Caddy sees the network's gateway as the client. The same happens to any connection that goes through the proxy. With IPv6 on the network, `"ip6tables": true` and `"userland-proxy": false`, the kernel forwards the packets and Caddy sees the real address. `ipv6` and `fixed-cidr-v6` in `daemon.json` change only Docker's default bridge, not compose networks.
+
+Why it is opt-in and not in `compose.yaml`:
+
+- Without the two daemon settings it gives no benefit.
+- On a host whose kernel has IPv6 off (`ipv6.disable=1`), Docker can refuse to create a network with IPv6, and the whole stack would not start. A host that does not serve IPv6 should not meet that.
+- Turning it on or off recreates `public-net` and Caddy (a few seconds). Compose does it on `up -d`.
+
+Checked on Docker 29.8 with Compose 5.5: a network with `enable_ipv6` and an IPv6 subnet is created on a host whose daemon has no IPv6 settings, Docker adds the IPv4 subnet itself, and a published port listens on `0.0.0.0` and `[::]`. The Docker docs show `enable_ipv6` on a user-defined network without any `daemon.json` change. The real client address of a remote IPv6 visitor needs a host with IPv6 and the two daemon settings, and is checked by step 6 of [Enable IPv6](deploy.md#enable-ipv6-optional).
+
+From the server itself, `curl` to the published port (`[::1]` or the host's own address) goes through the proxy or loopback and shows a local address. Test from another machine.
 
 ## Brevo (OTP e-mail)
 
