@@ -33,9 +33,17 @@ duration GOTENBERG_API_TIMEOUT "$api_timeout"
 # deadline exceeded" and the retry hit "browser start already in progress".
 start_timeout=${GOTENBERG_CHROMIUM_START_TIMEOUT:-90s}
 duration GOTENBERG_CHROMIUM_START_TIMEOUT "$start_timeout"
+# How long Gotenberg waits for its modules (Chromium, started at boot) before
+# its API starts. Its own default is 30s: with a slower Chromium start it
+# exited with "[FATAL] starting api: waiting for modules readiness: context
+# done while waiting for Chromium to be ready". Keep it above
+# GOTENBERG_CHROMIUM_START_TIMEOUT.
+api_start_timeout=${GOTENBERG_API_START_TIMEOUT:-120s}
+duration GOTENBERG_API_START_TIMEOUT "$api_start_timeout"
 # TLS only (ASVS V12.3.3), with the certificate from the keys service.
 exec gotenberg --api-enable-basic-auth --api-disable-download-from \
   --api-timeout "$api_timeout" \
   --chromium-auto-start --chromium-start-timeout "$start_timeout" \
+  --api-start-timeout "$api_start_timeout" \
   --api-tls-cert-file "${GOTENBERG_KEYS_DIR:-/run/cre}/tls/tls.crt" \
   --api-tls-key-file "${GOTENBERG_KEYS_DIR:-/run/cre}/tls/tls.key" "$@"
