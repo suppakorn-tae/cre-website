@@ -6,6 +6,13 @@
 	default_sni localhost
 }
 
+# The client address (IO-287): reverse_proxy sets X-Forwarded-For to the
+# address of the TCP peer and drops one a client sent, because no
+# trusted_proxies is set here. The api then reads the entry Caddy wrote
+# (TRUSTED_PROXIES in compose.yaml). Never add trusted_proxies, or a client
+# could choose its own address in the session list, the audit log and the
+# rate limits. Caddyfile tests: deploy/test/caddyfile_test.sh.
+
 # Upstreams on private-net speak TLS only (ASVS V12.3.3, IO-287). Caddy
 # checks their certificates against the internal CA from the keys service.
 (internal_tls) {

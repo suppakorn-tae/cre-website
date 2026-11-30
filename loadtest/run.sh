@@ -14,6 +14,9 @@ DC=(docker compose --env-file "$ROOT/loadtest/compose.env"
 
 case "${1:-}" in
 up)
+  # keys first: its folders must exist before Docker creates the containers.
+  sh "$ROOT/deploy/check-docker.sh"
+  "${DC[@]}" run --rm keys
   # web is not part of the test: Caddy only needs it to exist as a name.
   "${DC[@]}" up -d --build --wait --scale "api=$API_REPLICAS" \
     db valkey rustfs gotenberg migrate api worker

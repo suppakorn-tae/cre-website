@@ -68,6 +68,20 @@ type Deps struct {
 // PassThrough is a middleware that does nothing, for tests.
 func PassThrough(next http.Handler) http.Handler { return next }
 
+// WarnNoTrustedProxies logs a warning when no proxy is trusted. The api runs
+// behind Caddy, so the TCP peer of every request is Caddy and, without
+// TRUSTED_PROXIES, so is the client address in sessions, audit rows, rate
+// limits and request logs (IO-287). It is a warning, not an error, so the api
+// still starts on its own (go run, tests) where the peer is the client.
+func WarnNoTrustedProxies(cfg config.API, l *slog.Logger) {
+	if len(cfg.TrustedProxies) > 0 {
+		return
+	}
+	l.Warn("TRUSTED_PROXIES is empty: X-Forwarded-For is ignored, so behind a reverse proxy " +
+		"every client has the proxy's address (sessions, audit_log, rate limits, logs); " +
+		"set it to the proxy's address, e.g. 172.30.0.2/32 in deploy/compose")
+}
+
 // WireAuth builds the session service and the middleware from cfg and sets
 // the session, RBAC, CSRF and rate-limit fields of d. db and cache are the
 // Postgres pool and the Valkey client.

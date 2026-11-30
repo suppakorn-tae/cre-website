@@ -62,6 +62,11 @@ for f in "$prod" "$dev"; do
   has "$f" "$n upstreams trust the internal ca" 'tls_trust_pool file /run/cre/ca/ca.crt'
   lacks "$f" "$n no plain upstream" 'reverse_proxy +(http://)?[a-z]+:[0-9]+'
   lacks "$f" "$n no skipped upstream check" 'tls_insecure_skip_verify'
+  # IO-287: Caddy never believes a client X-Forwarded-For (no trusted_proxies,
+  # no override), so it replaces the header with the real peer address. The
+  # api believes only Caddy's address (TRUSTED_PROXIES, compose_test.sh).
+  lacks "$f" "$n trusts no client forwarding header" '^[[:space:]]*(trusted_proxies|trusted_proxies_strict|client_ip_headers)'
+  lacks "$f" "$n sets no forwarding header by hand" 'header_(up|down)[[:space:]]+-?X-Forwarded'
 done
 
 # ASVS V4.1.2: on plain HTTP only pages redirect to HTTPS; the api refuses.
