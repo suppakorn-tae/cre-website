@@ -207,8 +207,14 @@ case ",${COMPOSE_PROFILES}," in
   *,backup,*)
     # db needs the pgbackrest binary for archive_command.
     export DB_IMAGE=cre-pgbackrest:local
-    # shellcheck disable=SC2086
-    docker compose $files build backup
+    # Commands that only read state skip the build (upgrade.sh polls ps).
+    case "${1:-}" in
+      ps | logs | top | images | port | config | ls | version) ;;
+      *)
+        # shellcheck disable=SC2086
+        docker compose $files build backup
+        ;;
+    esac
     ;;
 esac
 

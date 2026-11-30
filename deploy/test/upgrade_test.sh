@@ -58,6 +58,12 @@ case "$1" in
     all="$*"
     while [ "$1" = -f ]; do shift 2; done
     echo "compose $1 | $all" >>"$CALLS"
+    if [ "$1" = pull ] && [ -n "${STUB_TERM_ON_PULL:-}" ]; then
+      # The operator's session drops while the images download.
+      kill -TERM "$PPID"
+      exit 1
+    fi
+    [ "$1" != pull ] || [ -z "${STUB_PULL_FAIL:-}" ] || exit 1
     if [ "$1" = ps ]; then
       for s in keys s3-init migrate; do
         c=0
@@ -93,6 +99,10 @@ printf '\n# A new required setting.\nNEW_REQUIRED=CHANGEME\n# A new generated se
 mkdir -p "$work/src/backend/migrations"
 echo "SELECT 1;" >"$work/src/backend/migrations/20261130000000_new.up.sql"
 G add -A && G commit -qm "v0.2.0" && G tag v0.2.0
+# v0.1.3: a hotfix cut from v0.1.2, so not an ancestor of v0.2.0; it lacks
+# the v0.2.0 migration.
+G checkout -q -b hotfix v0.1.2 && echo "# fix" >>"$work/src/deploy/compose/init/gotenberg-start.sh"
+G commit -qam "v0.1.3" && G tag v0.1.3
 "$realgit" clone -q --bare "$work/src" "$work/origin.git"
 "$realgit" clone -q "$work/origin.git" "$work/srv"
 srv=$work/srv
@@ -128,6 +138,13 @@ up() {
   code=$?
 }
 sum() { cksum <"$envf"; }
+# ds <args...>: deploy.sh as the operator runs it, with no exports.
+ds() {
+  : >"$work/calls.log"
+  out=$(cd "$srv" && env -i PATH="$work/bin:$PATH" HOME="$work" CALLS="$work/calls.log" \
+    sh deploy/backup/deploy.sh "$@" 2>&1)
+  code=$?
+}
 
 # 1. A dirty checkout is refused, with the way out.
 echo "# hand edit" >>"$srv/deploy/compose/init/gotenberg-start.sh"
@@ -210,12 +227,14 @@ check "upgrade: settings, check, pull, start, wait, health" ordered "$(oline '==
   "$(oline '==> Check .env')" "$(oline '==> Pull')" "$(oline '==> Start')" "$(oline '==> Wait')" \
   "$(oline '==> Health')"
 
-# 6. New required settings stop the upgrade before any change.
+# 6. New required settings stop the upgrade before any change. A commented
+# "# KEY=" in .env.prod does not count as set.
+printf '# NEW_REQUIRED=old\n' >>"$envf"
 before=$(sum)
 rm -f "$srv"/.env.prod.bak.*
 up -- v0.2.0
 check "required: exit 2" [ "$code" = 2 ]
-check "required: lists NEW_REQUIRED" said "NEW_REQUIRED=CHANGEME"
+check "required: lists NEW_REQUIRED, commented in .env.prod" said "NEW_REQUIRED=CHANGEME"
 check "required: shows its comment" said "A new required setting"
 check "required: lists NEW_SECRET" said "NEW_SECRET="
 check "required: offers --add-missing" said "upgrade.sh --add-missing v0.2.0"
@@ -223,13 +242,16 @@ check "required: env untouched" [ "$(sum)" = "$before" ]
 check "required: checkout untouched" [ "$(cur_head)" = "$(commit_of v0.1.2)" ]
 check "required: no pull" [ -z "$(grep '^compose pull' "$work/calls.log")" ]
 
-# 7. --add-missing appends them and stops.
-cp "$envf" "$work/before7.env"
+# 7. --add-missing appends them and stops. .env.prod lacks a final newline:
+# the appended block must not glue onto the last line.
+printf '%s' "$(cat "$envf")" >"$envf"
+cp -p "$envf" "$work/before7.env"
 up -- --add-missing v0.2.0
 check "add-missing: exit 2" [ "$code" = 2 ]
 check "add-missing: appended placeholder" grep -qx "NEW_REQUIRED=CHANGEME" "$envf"
 check "add-missing: generated secret" grep -Eqx "NEW_SECRET=[0-9a-f]{32}" "$envf"
-check "add-missing: existing lines untouched" sh -c "head -n $(wc -l <"$work/before7.env") '$envf' | cmp -s - '$work/before7.env'"
+check "add-missing: existing bytes untouched" sh -c "head -c $(wc -c <"$work/before7.env") '$envf' | cmp -s - '$work/before7.env'"
+check "add-missing: last line not glued" grep -qx "# NEW_REQUIRED=old" "$envf"
 check "add-missing: mode 600 kept" [ "$(stat -c %a "$envf")" = 600 ]
 check "add-missing: backup kept" [ -n "$(ls "$srv"/.env.prod.bak.* 2>/dev/null)" ]
 check "add-missing: no pull" [ -z "$(grep '^compose pull' "$work/calls.log")" ]
@@ -238,10 +260,38 @@ check "add-missing: CHANGEME still blocks at the check" all '[ "$code" = 1 ]' 's
 check "add-missing: failed check puts the checkout back" [ "$(cur_head)" = "$(commit_of v0.1.2)" ]
 check "add-missing: failed check puts IMAGE_TAG back" grep -qx "IMAGE_TAG=v0.1.2" "$envf"
 sed -i 's/^NEW_REQUIRED=CHANGEME$/NEW_REQUIRED=filled/' "$envf"
+before=$(sum)
+up -- --add-missing v0.2.0
+check "add-missing with nothing missing: stops, exit 0" all '[ "$code" = 0 ]' 'said "nothing required is missing"'
+check "add-missing with nothing missing: no change" all '[ "$(sum)" = "$before" ]' '! logged "^compose pull"'
+
+# 7b. A failed compose pull (after deploy.sh pinned the new tag) and a TERM
+# during the pull put .env.prod, .env.digests and the checkout back.
+"$realgit" -C "$srv" checkout -q -B prod
+cp "$srv/.env.digests" "$work/digests.before"
+up STUB_PULL_FAIL=1 -- v0.2.0
+check "pull failed: exit 1" all '[ "$code" = 1 ]' 'said "pull failed"'
+check "pull failed: .env.digests restored" cmp -s "$srv/.env.digests" "$work/digests.before"
+check "pull failed: .env.prod restored" [ "$(sum)" = "$before" ]
+check "pull failed: back on the branch" [ "$("$realgit" -C "$srv" symbolic-ref -q --short HEAD)" = prod ]
+ds ps
+check "pull failed: deploy.sh still works with the old pin" all '[ "$code" = 0 ]' '! said "run deploy.sh pull first"'
+up STUB_TERM_ON_PULL=1 -- v0.2.0
+check "TERM in pull: exit 130" all '[ "$code" = 130 ]' 'said "interrupted"'
+check "TERM in pull: .env.digests restored" cmp -s "$srv/.env.digests" "$work/digests.before"
+check "TERM in pull: .env.prod restored" [ "$(sum)" = "$before" ]
+check "TERM in pull: checkout restored" [ "$(cur_head)" = "$(commit_of v0.1.2)" ]
+check "TERM in pull: no up" all '! logged "^compose up"'
+check "TERM in pull: no backup copy left" [ -z "$(find "$srv" -maxdepth 1 -name '.env.prod.bak.*' -newer "$work/digests.before")" ]
+# A run killed hard (no trap) leaves IMAGE_TAG at the new version while the
+# old one runs. The next run takes the running version from .env.digests.log.
+sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=v0.2.0/' "$envf"
 
 # 8. A health failure exits non-zero and says how to roll back.
-up STUB_UNHEALTHY=api -- --timeout 1 v0.2.0
+t0=$(date +%s)
+up STUB_UNHEALTHY=api -- v0.2.0
 check "unhealthy: exit 1" [ "$code" = 1 ]
+check "unhealthy: fails fast, not after the 600s timeout" [ $(($(date +%s) - t0)) -lt 60 ]
 check "unhealthy: names the service" said "api(unhealthy)"
 check "unhealthy: rollback hint" said "deploy/upgrade.sh --rollback"
 check "unhealthy: previous version in hint" said "goes back to v0.1.2"
@@ -251,10 +301,13 @@ up STUB_MIGRATE_EXIT=1 -- v0.2.0
 check "migrate failed: exit 1" all '[ "$code" = 1 ]' 'said "migrate(exit 1)"' 'said "deploy/upgrade.sh --rollback"'
 up STUB_CURL_FAIL=1 -- v0.2.0
 check "healthz failed: exit 1" all '[ "$code" = 1 ]' 'said "did not answer 200"' 'said "deploy/upgrade.sh --rollback"'
-check "failed upgrade keeps the recorded previous" grep -qx "UPGRADE_PREVIOUS=v0.1.2" "$srv/.env.upgrade"
+check "previous is what ran, after a killed run" grep -qx "UPGRADE_PREVIOUS=v0.1.2" "$srv/.env.upgrade"
 
 # 9. --rollback uses the recorded version, and refuses to cross a migration
-# without --force.
+# without --force. A hotfix tag that is not an ancestor is caught too.
+up -- v0.1.3
+check "hotfix tag lacking a migration: exit 1" all '[ "$code" = 1 ]' 'said "20261130000000_new.up.sql"'
+check "hotfix tag lacking a migration: nothing changed" [ "$(cur_head)" = "$(commit_of v0.2.0)" ]
 up -- --rollback
 check "rollback across a migration: exit 1" [ "$code" = 1 ]
 check "rollback across a migration: names it" said "20261130000000_new.up.sql"
@@ -269,19 +322,15 @@ check "rollback: IMAGE_TAG" grep -qx "IMAGE_TAG=v0.1.2" "$envf"
 check "rollback: checkout" [ "$(cur_head)" = "$(commit_of v0.1.2)" ]
 check "rollback: newer keys reported, kept" all 'said "no longer used.*NEW_REQUIRED"' 'grep -q "^NEW_REQUIRED=filled" "$envf"'
 check "rollback: state now points forward" grep -qx "UPGRADE_PREVIOUS=v0.2.0" "$srv/.env.upgrade"
+check "old .env.prod.bak copies pruned to 5" [ "$(find "$srv" -maxdepth 1 -name ".env.prod.bak.*" | wc -l)" -le 5 ]
 
 # 10. deploy.sh without ENV_FILE: on a server with only .env.prod it uses it
 # with compose.prod.yaml; with ./.env (dev, CI) nothing changes.
-ds() {
-  : >"$work/calls.log"
-  out=$(cd "$srv" && env -i PATH="$work/bin:$PATH" HOME="$work" CALLS="$work/calls.log" \
-    sh deploy/backup/deploy.sh "$@" 2>&1)
-  code=$?
-}
 ds ps
 check "deploy.sh .env.prod only: exit 0" [ "$code" = 0 ]
 check "deploy.sh .env.prod only: notice" said "using .env.prod with compose.prod.yaml"
 check "deploy.sh .env.prod only: prod file" logged "compose ps | .*compose.prod.yaml"
+check "deploy.sh ps skips the backup build" all '! logged "^compose build"'
 check "deploy.sh .env.prod only: runs the pinned digests" [ -z "$(printf '%s' "$out" | grep 'run deploy.sh pull')" ]
 ds pull
 check "deploy.sh .env.prod only: pull checks and pins" all '[ "$code" = 0 ]' 'said "pinned v0.1.2"'
