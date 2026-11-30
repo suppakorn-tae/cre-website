@@ -12,7 +12,10 @@
 #
 #   COMPOSE_EXTRA=compose.prod.yaml deploy/backup/deploy.sh up -d
 #
-# Env comes from ./.env (repo root) unless ENV_FILE is set.
+# Env comes from ./.env (repo root) unless ENV_FILE is set. When neither
+# ./.env nor deploy/compose/.env exists but ./.env.prod does (the production
+# server), it uses ./.env.prod and adds compose.prod.yaml, with a notice.
+# Production upgrades: deploy/upgrade.sh <version>.
 #
 # With compose.prod.yaml in the file list, images run by digest (IO-245).
 # IMAGE_TAG must be a release version (v1.4.0) or a full git SHA; `latest`
@@ -29,6 +32,20 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 env_file=${ENV_FILE:-$root/.env}
+
+# On the production server only .env.prod exists. Without this, a run that
+# forgot `export ENV_FILE=.env.prod COMPOSE_EXTRA=compose.prod.yaml` read no
+# env file and compose saw every variable blank. Dev keeps its env in
+# deploy/compose/.env (or ./.env), so nothing changes there.
+if [ -z "${ENV_FILE:-}" ] && [ ! -f "$root/.env" ] && [ ! -f "$root/deploy/compose/.env" ] &&
+  [ -f "$root/.env.prod" ]; then
+  env_file=$root/.env.prod
+  case " $(printf '%s' "${COMPOSE_EXTRA:-}" | tr ',' ' ') " in
+    *" compose.prod.yaml "* | *"/compose.prod.yaml "*) ;;
+    *) COMPOSE_EXTRA="${COMPOSE_EXTRA:+$COMPOSE_EXTRA }compose.prod.yaml" ;;
+  esac
+  echo "deploy.sh: no ENV_FILE and no .env; using .env.prod with compose.prod.yaml" >&2
+fi
 
 if [ -f "$env_file" ]; then
   tmp=$(mktemp)
@@ -190,8 +207,14 @@ case ",${COMPOSE_PROFILES}," in
   *,backup,*)
     # db needs the pgbackrest binary for archive_command.
     export DB_IMAGE=cre-pgbackrest:local
-    # shellcheck disable=SC2086
-    docker compose $files build backup
+    # Commands that only read state skip the build (upgrade.sh polls ps).
+    case "${1:-}" in
+      ps | logs | top | images | port | config | ls | version) ;;
+      *)
+        # shellcheck disable=SC2086
+        docker compose $files build backup
+        ;;
+    esac
     ;;
 esac
 

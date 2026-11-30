@@ -216,6 +216,7 @@ jobs:
           sh deploy/test/compose_test.sh
           sh deploy/test/keys_test.sh
           sh deploy/test/gotenberg_start_test.sh
+          sh deploy/test/upgrade_test.sh
           sh deploy/test/logs_test.sh
           sh deploy/test/check_docker_test.sh
 
