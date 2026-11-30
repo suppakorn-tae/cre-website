@@ -10,7 +10,8 @@
     "zap": "sh zap/scan.sh",
     "test:mock": "playwright test -c playwright.mock.config.ts",
     "typecheck": "tsc --noEmit",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "screenshots:readme": "playwright test -c playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
