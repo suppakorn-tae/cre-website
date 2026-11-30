@@ -361,6 +361,7 @@ Every folder, what it does and where new code goes: [**docs/repo-structure.md**]
 | ♿ | [**Accessibility**](docs/a11y/audit-2026-11.md): WCAG 2.2 AA audit and the [contrast report](docs/a11y/contrast-2026-11.md) |
 | 💻 | [**Dev runbook**](docs/runbooks/dev.md): five ways to run the app, a local admin account and troubleshooting by symptom |
 | 🚢 | [**Deploy runbook**](docs/runbooks/deploy.md): production deploy and troubleshooting by symptom, with the [reference](docs/runbooks/deploy-reference.md) and [Google sign-in setup](docs/runbooks/deploy-reference.md#google-sign-in) |
+| ⚙️ | [**CI runbook**](docs/runbooks/ci.md): what runs on a PR, required checks, release pipeline and what to do when CI fails |
 | 💾 | [**Restore runbook**](docs/runbooks/restore.md): backups and restore |
 | 🗂️ | [**Repo structure**](docs/repo-structure.md): what each folder does and where new code goes |
 | 🎨 | [**Brand**](docs/brand/README.md): logo, mark and app icons |

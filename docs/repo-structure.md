@@ -17,7 +17,7 @@ What each folder holds, and where new code goes. Rules for agents (ownership, ha
 | [`e2e/`](#e2e) | Playwright end-to-end tests and their stack |
 | [`loadtest/`](#loadtest) | k6 load test, its stack, seed and results |
 | [`docs/`](#docs) | Specs, runbooks, accessibility reports, brand assets |
-| `.github/` | CI workflows (`ci.yml`, `ci-e2e.yml`, `pr-lint.yml`, `release.yml`), Dependabot, CODEOWNERS, PR template |
+| `.github/` | CI workflows (`ci.yml`, `ci-e2e.yml`, `pr-lint.yml`, `release.yml`, `specs-pdf.yml`; see the [CI runbook](runbooks/ci.md)), Dependabot, CODEOWNERS, PR template |
 
 Root files: `Makefile` (all commands, see the [README](../README.md#-commands)), `package.json` and `pnpm-workspace.yaml` (pnpm workspace: `web`, `e2e`), `commitlint.config.js`, `.nvmrc`.
 
@@ -159,7 +159,7 @@ e2e/
 | Folder | What it is |
 | --- | --- |
 | [`specs/`](specs/README.md) | Requirements, risk engine, architecture, database, user flow, UX/UI (hi-fi, wireframes, review feedback). **The source of truth.** |
-| [`runbooks/`](runbooks/dev.md) | `dev.md` (run it locally), `deploy.md` (production steps) with `deploy-reference.md` (background), `restore.md` (backups), `incident.md` (security events) |
+| [`runbooks/`](runbooks/dev.md) | `dev.md` (run it locally), `ci.md` (checks, merge and release pipeline), `deploy.md` (production steps) with `deploy-reference.md` (background), `restore.md` (backups), `incident.md` (security events) |
 | [`a11y/`](a11y/audit-2026-11.md) | WCAG 2.2 AA audit and the colour-contrast report |
 | [`brand/`](brand/README.md) | Logo, mark and app icons (the source; copied into `web/` and `backend/templates/report/`) |
 
