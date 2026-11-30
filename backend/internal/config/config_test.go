@@ -110,6 +110,9 @@ func TestLoadAPISessionDefaultsAndDevelopment(t *testing.T) {
 	if c.SessionTTL != 12*time.Hour || c.RememberTTL != 30*24*time.Hour || !c.Insecure() {
 		t.Fatalf("defaults: %+v", c)
 	}
+	if c.PublicBaseURL != "http://localhost:3000" {
+		t.Fatalf("PublicBaseURL = %q", c.PublicBaseURL)
+	}
 	if len(c.AllowedOrigins) != 1 || c.AllowedOrigins[0] != "http://localhost:3000" {
 		t.Fatalf("origins default to PUBLIC_BASE_URL: %v", c.AllowedOrigins)
 	}

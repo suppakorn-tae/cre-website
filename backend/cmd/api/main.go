@@ -82,6 +82,7 @@ func main() {
 		m, err := mailer.NewSMTP(mailer.Config{
 			Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser,
 			Password: cfg.SMTPPassword, From: cfg.SMTPFrom, RequireTLS: cfg.SMTPRequireTLS,
+			PublicBaseURL: cfg.PublicBaseURL,
 		})
 		if err != nil {
 			l.Error("invalid SMTP settings, exiting", "error", err.Error())
