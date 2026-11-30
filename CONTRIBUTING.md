@@ -56,6 +56,8 @@ GitHub must show which teammate is responsible for each commit and PR, not a gen
 
 ## Required checks
 
+How the pipeline fits together, with diagrams, durations and what to do when a check fails: [CI runbook](docs/runbooks/ci.md).
+
 Require exactly these six status checks on `main` (the branch protection of `main` lists the same six). Branch protection also requires one approving review (see [Merge rules](#merge-rules)):
 
 | Check | Workflow | What it does |
@@ -80,6 +82,8 @@ Area jobs behind `ci-ok`:
 | `contracts` | `contracts/**` | Spectral lint of the OpenAPI files |
 | `codegen` | any backend or web trigger | `make gen`, then fails if `git status --porcelain` is not empty (stale or untracked generated code) |
 | `deploy` | `deploy/**` | shellcheck on every `deploy/**/*.sh`, then the deploy shell tests (preflight, deploy, init-env, Caddyfile headers, compose networks) |
+
+How to run `e2e` by hand when the path filter skipped it: [CI runbook](docs/runbooks/ci.md#run-e2e-by-hand).
 
 Toolchain versions come from the repo: `backend/go.mod`, `.nvmrc` and `packageManager` in `package.json`.
 
