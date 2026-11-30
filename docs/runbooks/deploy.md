@@ -655,7 +655,11 @@ If Gotenberg logs `process first start: context deadline exceeded` (often
 followed by `browser start already in progress`), Chromium itself was slower
 to start than `GOTENBERG_CHROMIUM_START_TIMEOUT` (default `90s`). Gotenberg
 starts Chromium when the container boots (`--chromium-auto-start`) and again
-after every 100 renders; raise that value for a very slow host.
+after every 100 renders; raise that value for a very slow host. Gotenberg
+waits for that start before its API comes up, for at most
+`GOTENBERG_API_START_TIMEOUT` (default `120s`); keep it above the Chromium
+value, or Gotenberg exits at boot with `[FATAL] starting api: waiting for
+modules readiness`.
 
 The worker log shows `pdf: gotenberg render failed: status 504` when Gotenberg
 gave up first (raise `GOTENBERG_API_TIMEOUT`), or `pdf: post to gotenberg:
