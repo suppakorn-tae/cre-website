@@ -1,0 +1,18 @@
+{{define "title"}}{{.Subject}}{{end}}
+{{define "preheader"}}รหัส OTP ของคุณคือ {{.Code}} ใช้ได้ภายใน {{.ValidMinutes}} นาที{{end}}
+{{define "content"}}
+<h1 class="h1 t-main" style="margin:0 0 16px 0;font-size:24px;line-height:1.4;font-weight:700;color:#0f2a4a;">รหัสยืนยันตัวตน (OTP)</h1>
+<p class="t-main" style="margin:0 0 20px 0;color:#0f1e33;">เรียนผู้ใช้งาน</p>
+<p class="t-main" style="margin:0 0 12px 0;color:#0f1e33;">รหัสยืนยันตัวตน (OTP) ของคุณคือ</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px 0;border-collapse:separate;">
+<tr><td class="code-box" align="center" style="background-color:#eaf1fd;border:1px solid #c3d6f6;border-radius:10px;padding:18px 12px;">
+<span class="code" style="display:inline-block;font-family:'SFMono-Regular',Menlo,Consolas,'Liberation Mono','Courier New',monospace;font-size:38px;line-height:1.2;font-weight:700;letter-spacing:8px;color:#0f2a4a;user-select:all;-webkit-user-select:all;word-break:break-all;">{{.Code}}</span>
+</td></tr>
+</table>
+<p class="t-sec" style="margin:0 0 24px 0;font-size:14px;color:#475569;">รหัสนี้ใช้ได้ภายใน <strong>{{.ValidMinutes}} นาที</strong></p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;border-collapse:separate;">
+<tr><td class="note t-main" style="background-color:#fff4e6;border-left:4px solid #f28c28;border-radius:6px;padding:12px 16px;font-size:15px;line-height:1.7;color:#0f1e33;"><strong>กรุณาอย่าแจ้งรหัสนี้แก่ผู้อื่น</strong></td></tr>
+</table>
+<p class="t-sec" style="margin:0 0 24px 0;color:#475569;">หากคุณไม่ได้เป็นผู้ขอรหัสนี้ โปรดละเว้นอีเมลฉบับนี้</p>
+{{end}}
+{{define "reason"}}คุณได้รับอีเมลนี้เพราะมีการขอรหัสยืนยันตัวตนสำหรับบัญชีที่ใช้อีเมลนี้ อีเมลนี้ส่งโดยอัตโนมัติ กรุณาอย่าตอบกลับ{{end}}
