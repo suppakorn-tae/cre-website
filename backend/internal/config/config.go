@@ -62,6 +62,9 @@ type API struct {
 	// AllowedOrigins are the full origins (scheme and host) accepted by the
 	// CSRF Origin check besides the request host. Defaults to PUBLIC_BASE_URL.
 	AllowedOrigins []string
+	// PublicBaseURL (PUBLIC_BASE_URL) is the public address of the site. The
+	// mailer links to its sign-in page; empty means the mails have no link.
+	PublicBaseURL string
 
 	// SMTP settings for the OTP mailer (SMTP_HOST, SMTP_PORT, SMTP_USER,
 	// SMTP_PASSWORD, SMTP_FROM). SMTPHost is required in production; when it
@@ -141,7 +144,8 @@ func LoadAPI(get Getenv) (API, error) {
 	c.RememberTTL = r.duration("REMEMBER_TTL", 30*24*time.Hour)
 	c.SessionIdleTimeout = r.idle("SESSION_IDLE_TIMEOUT", DefaultSessionIdleTimeout, "SESSION_TTL", c.SessionTTL)
 	c.RememberIdleTimeout = r.idle("REMEMBER_IDLE_TIMEOUT", DefaultRememberIdleTimeout, "REMEMBER_TTL", c.RememberTTL)
-	c.AllowedOrigins = r.origins("ALLOWED_ORIGINS", r.str("PUBLIC_BASE_URL", ""))
+	c.PublicBaseURL = r.str("PUBLIC_BASE_URL", "")
+	c.AllowedOrigins = r.origins("ALLOWED_ORIGINS", c.PublicBaseURL)
 	c.SMTPHost = r.str("SMTP_HOST", "")
 	c.SMTPPort = r.port("SMTP_PORT", 587)
 	c.SMTPUser = r.str("SMTP_USER", "")

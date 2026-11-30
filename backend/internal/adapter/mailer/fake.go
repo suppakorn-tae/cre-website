@@ -11,7 +11,12 @@ type Fake struct {
 	sent []Message
 	// Err, when set, is returned by Send instead of recording the message.
 	Err error
+	// BaseURL is returned by PublicBaseURL.
+	BaseURL string
 }
+
+// PublicBaseURL returns BaseURL (see BaseURLer).
+func (f *Fake) PublicBaseURL() string { return f.BaseURL }
 
 // Send records msg.
 func (f *Fake) Send(ctx context.Context, msg Message) error {
@@ -35,6 +40,8 @@ func (f *Fake) Sent() []Message {
 }
 
 var (
-	_ Mailer = (*Fake)(nil)
-	_ Mailer = (*SMTP)(nil)
+	_ Mailer    = (*Fake)(nil)
+	_ Mailer    = (*SMTP)(nil)
+	_ BaseURLer = (*Fake)(nil)
+	_ BaseURLer = (*SMTP)(nil)
 )

@@ -109,11 +109,21 @@ func TestSMTPOTPCapturedByMailpit(t *testing.T) {
 		t.Errorf("to = %+v", msg.To)
 	}
 
-	var full struct{ Text string }
+	var full struct {
+		Text   string
+		HTML   string
+		Inline []struct{ ContentID string }
+	}
 	mp.get(t, fmt.Sprintf("/api/v1/message/%s", id), &full)
 	for _, want := range []string{"482915", "10 นาที", "เรียนผู้ใช้งาน"} {
 		if !strings.Contains(full.Text, want) {
 			t.Errorf("body missing %q:\n%s", want, full.Text)
 		}
+	}
+	if !strings.Contains(full.HTML, "482915") || !strings.Contains(full.HTML, `lang="th"`) {
+		t.Errorf("html part missing code or lang:\n%s", full.HTML)
+	}
+	if len(full.Inline) != 2 {
+		t.Errorf("inline images = %+v, want the two logos", full.Inline)
 	}
 }

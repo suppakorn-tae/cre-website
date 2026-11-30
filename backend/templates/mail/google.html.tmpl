@@ -1,0 +1,17 @@
+{{define "title"}}{{.Subject}}{{end}}
+{{define "preheader"}}บัญชีนี้เข้าสู่ระบบด้วย Google ไม่มีรหัสผ่านให้รีเซ็ต{{end}}
+{{define "content"}}
+<h1 class="h1 t-main" style="margin:0 0 16px 0;font-size:24px;line-height:1.4;font-weight:700;color:#0f2a4a;">กรุณาเข้าสู่ระบบด้วย Google</h1>
+<p class="t-main" style="margin:0 0 20px 0;color:#0f1e33;">เรียนผู้ใช้งาน</p>
+<p class="t-main" style="margin:0 0 20px 0;color:#0f1e33;">เราได้รับคำขอรีเซ็ตรหัสผ่านสำหรับบัญชีนี้ แต่บัญชีนี้เข้าสู่ระบบด้วย Google และไม่มีรหัสผ่านให้รีเซ็ต</p>
+<p class="t-main" style="margin:0 0 24px 0;color:#0f1e33;">กรุณาเลือก &ldquo;เข้าสู่ระบบด้วย Google&rdquo; ที่หน้าเข้าสู่ระบบ</p>
+{{if .SignInURL}}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;border-collapse:separate;">
+<tr><td class="btn" align="center" bgcolor="#1e5bc6" style="background-color:#1e5bc6;border-radius:8px;">
+<a class="btn-a" href="{{.SignInURL}}" style="display:inline-block;padding:14px 28px;font-family:'Segoe UI','Leelawadee UI','Noto Sans Thai','Sukhumvit Set','Thonburi','Sarabun',Tahoma,Arial,sans-serif;font-size:16px;line-height:1.4;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">ไปที่หน้าเข้าสู่ระบบ</a>
+</td></tr>
+</table>
+{{end}}
+<p class="t-sec" style="margin:0 0 24px 0;color:#475569;">หากคุณไม่ได้เป็นผู้ขอ โปรดละเว้นอีเมลฉบับนี้</p>
+{{end}}
+{{define "reason"}}คุณได้รับอีเมลนี้เพราะมีการขอรีเซ็ตรหัสผ่านสำหรับบัญชีที่ใช้อีเมลนี้ อีเมลนี้ส่งโดยอัตโนมัติ กรุณาอย่าตอบกลับ{{end}}

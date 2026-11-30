@@ -4,15 +4,20 @@
 package mailer
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/multipart"
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,11 +31,31 @@ const DefaultTimeout = 10 * time.Second
 // ErrSend is wrapped by every Send failure.
 var ErrSend = errors.New("mailer: send failed")
 
-// Message is one plain-text e-mail. Subject and Body are UTF-8.
+// Message is one e-mail. Subject, Body and HTML are UTF-8. Body is always
+// the plain-text part. When HTML is set the mail is multipart/alternative
+// (text first, then HTML), and Inline images are sent with the HTML as
+// multipart/related so it can refer to them as cid:<ContentID>.
 type Message struct {
 	To      string
 	Subject string
 	Body    string
+	HTML    string
+	Inline  []Inline
+}
+
+// Inline is an image the HTML part embeds by Content-ID.
+type Inline struct {
+	// ContentID is the id without angle brackets.
+	ContentID   string
+	ContentType string
+	Filename    string
+	Data        []byte
+}
+
+// BaseURLer is implemented by a Mailer that knows the public base URL of the
+// site (PUBLIC_BASE_URL), so mails can link to it.
+type BaseURLer interface {
+	PublicBaseURL() string
 }
 
 // Mailer sends e-mail.
@@ -44,16 +69,51 @@ func SendOTP(ctx context.Context, m Mailer, to, code string, validMinutes int) e
 	if err != nil {
 		return err
 	}
-	return m.Send(ctx, Message{To: to, Subject: subject, Body: body})
+	html, err := tmail.RenderOTPHTML(tmail.OTPData{Code: code, ValidMinutes: validMinutes})
+	if err != nil {
+		return err
+	}
+	return m.Send(ctx, withHTML(Message{To: to, Subject: subject, Body: body}, html))
 }
 
-// SendContinueWithGoogle sends the Thai "continue with Google" e-mail.
+// SendContinueWithGoogle sends the Thai "continue with Google" e-mail. Its
+// button links to the sign-in page when m knows the public base URL
+// (BaseURLer); otherwise the mail has no button.
 func SendContinueWithGoogle(ctx context.Context, m Mailer, to string) error {
 	subject, body, err := tmail.RenderContinueWithGoogle()
 	if err != nil {
 		return err
 	}
-	return m.Send(ctx, Message{To: to, Subject: subject, Body: body})
+	html, err := tmail.RenderContinueWithGoogleHTML(tmail.GoogleData{SignInURL: signInURL(m)})
+	if err != nil {
+		return err
+	}
+	return m.Send(ctx, withHTML(Message{To: to, Subject: subject, Body: body}, html))
+}
+
+// withHTML adds the HTML part and the logos it embeds.
+func withHTML(msg Message, html string) Message {
+	msg.HTML = html
+	msg.Inline = []Inline{
+		{ContentID: tmail.LogoContentID, ContentType: "image/png", Filename: "cre-logo.png", Data: tmail.Logo()},
+		{ContentID: tmail.LogoDarkContentID, ContentType: "image/png", Filename: "cre-logo-dark.png", Data: tmail.LogoDark()},
+	}
+	return msg
+}
+
+// signInURL returns the absolute sign-in page URL, or "" when the mailer has
+// no usable public base URL (not an absolute http(s) URL).
+func signInURL(m Mailer) string {
+	p, ok := m.(BaseURLer)
+	if !ok {
+		return ""
+	}
+	base := strings.TrimRight(strings.TrimSpace(p.PublicBaseURL()), "/")
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return base + "/login"
 }
 
 // Config configures the SMTP mailer. It mirrors the SMTP_* environment
@@ -70,6 +130,9 @@ type Config struct {
 	// RequireTLS fails the send when the server does not offer STARTTLS.
 	// Production (port 587) sets it; Mailpit in dev does not offer it.
 	RequireTLS bool
+	// PublicBaseURL (PUBLIC_BASE_URL) is the site address the mails link to.
+	// Empty means the mails carry no link.
+	PublicBaseURL string
 	// TLSConfig overrides the STARTTLS client config (tests only).
 	TLSConfig *tls.Config
 }
@@ -95,6 +158,9 @@ func NewSMTP(cfg Config) (*SMTP, error) {
 	}
 	return &SMTP{cfg: cfg, from: from}, nil
 }
+
+// PublicBaseURL returns the configured site address (see BaseURLer).
+func (s *SMTP) PublicBaseURL() string { return s.cfg.PublicBaseURL }
 
 // Send delivers msg. It returns within the configured time-out (or the
 // context deadline if that is sooner).
@@ -184,8 +250,15 @@ func (s *SMTP) deliver(conn net.Conn, to *mail.Address, data []byte) error {
 	return nil
 }
 
-// build renders the RFC 5322 message: encoded-word subject and a base64
-// UTF-8 body, so Thai text survives any relay.
+// build renders the RFC 5322 message. The subject is an encoded word and
+// every body part is base64 UTF-8, so Thai text survives any relay. A message
+// without HTML is a single text/plain part; with HTML it is
+//
+//	multipart/alternative
+//	  text/plain
+//	  multipart/related
+//	    text/html
+//	    image/png (inline, Content-ID) ...
 func build(from, to *mail.Address, msg Message) []byte {
 	var b strings.Builder
 	h := func(k, v string) { b.WriteString(k + ": " + v + "\r\n") }
@@ -194,15 +267,73 @@ func build(from, to *mail.Address, msg Message) []byte {
 	h("Subject", mime.BEncoding.Encode("utf-8", msg.Subject))
 	h("Date", time.Now().Format(time.RFC1123Z))
 	h("MIME-Version", "1.0")
-	h("Content-Type", "text/plain; charset=utf-8")
-	h("Content-Transfer-Encoding", "base64")
-	b.WriteString("\r\n")
 
-	enc := base64.StdEncoding.EncodeToString([]byte(msg.Body))
+	if msg.HTML == "" {
+		h("Content-Type", "text/plain; charset=utf-8")
+		h("Content-Transfer-Encoding", "base64")
+		b.WriteString("\r\n")
+		writeBase64(&b, []byte(crlf(msg.Body)))
+		return []byte(b.String())
+	}
+
+	alt := multipart.NewWriter(&b)
+	h("Content-Type", "multipart/alternative; boundary="+alt.Boundary())
+	b.WriteString("\r\n")
+	// strings.Builder never fails to write, so the multipart errors below
+	// cannot happen; they are ignored.
+	text, _ := alt.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {"text/plain; charset=utf-8"},
+		"Content-Transfer-Encoding": {"base64"},
+	})
+	writeBase64(text, []byte(crlf(msg.Body)))
+
+	if len(msg.Inline) == 0 {
+		html, _ := alt.CreatePart(htmlHeader())
+		writeBase64(html, []byte(crlf(msg.HTML)))
+		_ = alt.Close()
+		return []byte(b.String())
+	}
+
+	var rel bytes.Buffer
+	rw := multipart.NewWriter(&rel)
+	html, _ := rw.CreatePart(htmlHeader())
+	writeBase64(html, []byte(crlf(msg.HTML)))
+	for _, in := range msg.Inline {
+		p, _ := rw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {fmt.Sprintf("%s; name=%q", in.ContentType, in.Filename)},
+			"Content-Transfer-Encoding": {"base64"},
+			"Content-Id":                {"<" + in.ContentID + ">"},
+			"Content-Disposition":       {fmt.Sprintf("inline; filename=%q", in.Filename)},
+		})
+		writeBase64(p, in.Data)
+	}
+	_ = rw.Close()
+	rp, _ := alt.CreatePart(textproto.MIMEHeader{
+		"Content-Type": {`multipart/related; type="text/html"; boundary=` + rw.Boundary()},
+	})
+	_, _ = rp.Write(rel.Bytes())
+	_ = alt.Close()
+	return []byte(b.String())
+}
+
+func htmlHeader() textproto.MIMEHeader {
+	return textproto.MIMEHeader{
+		"Content-Type":              {"text/html; charset=utf-8"},
+		"Content-Transfer-Encoding": {"base64"},
+	}
+}
+
+// crlf converts line breaks to CRLF, the canonical form in a MIME text part.
+func crlf(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
+}
+
+// writeBase64 writes data as base64 in lines of 76 characters.
+func writeBase64(w io.Writer, data []byte) {
+	enc := base64.StdEncoding.EncodeToString(data)
 	for len(enc) > 76 {
-		b.WriteString(enc[:76] + "\r\n")
+		_, _ = io.WriteString(w, enc[:76]+"\r\n")
 		enc = enc[76:]
 	}
-	b.WriteString(enc + "\r\n")
-	return []byte(b.String())
+	_, _ = io.WriteString(w, enc+"\r\n")
 }
