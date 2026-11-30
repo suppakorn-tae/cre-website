@@ -143,9 +143,11 @@ e2e/
 ├── tests/          Real-api tests on the e2e stack: auth, assessment, admin, shell, a11y, meta (titles, headers)
 ├── mock/           Mock-mode tests (no Docker): pages, dark mode, contrast, target size, CSP …
 ├── helpers/        a11y.ts (axe), api.ts, mailpit.ts (read OTPs), env.ts, test.ts (fixtures)
+├── screenshots/    README screenshots on the mock app (never run by test or test:mock)
 ├── scripts/stack.sh          Brings the e2e stack up and down
 ├── playwright.config.ts      Real-api config
-└── playwright.mock.config.ts Mock-mode config
+├── playwright.mock.config.ts Mock-mode config
+└── playwright.screenshots.config.ts  Config of `pnpm run screenshots:readme`
 ```
 
 ## loadtest
