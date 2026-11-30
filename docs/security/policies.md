@@ -175,7 +175,7 @@ Covers ASVS V14.1.1, V14.1.2 and V14.2.4 (Level 2).
 | **Internal** | Admin settings, advice, thresholds, audit log | Postgres | Admins only. The audit log is append-only. |
 | **Public** | Catalogue, islands, project types | Postgres | Signed-in users. |
 
-All traffic from the browser is TLS (HSTS). Traffic between the containers is TLS too, checked against the internal CA ([deploy runbook](../runbooks/deploy.md#internal-tls)). Postgres and object storage are not encrypted at rest by the app; that is left to the host disk. Retention: accounts until deleted, project data kept (BR-12, BR-13), exports 7 days, codes 10 minutes. Logs are described under [Log inventory](#log-inventory).
+All traffic from the browser is TLS (HSTS). Traffic between the containers is TLS too, checked against the internal CA ([deploy runbook](../runbooks/deploy-reference.md#internal-tls)). Postgres and object storage are not encrypted at rest by the app; that is left to the host disk. Retention: accounts until deleted, project data kept (BR-12, BR-13), exports 7 days, codes 10 minutes. Logs are described under [Log inventory](#log-inventory).
 
 ## Keys and cryptography
 
@@ -202,7 +202,7 @@ The app does no encryption of its own: no AES, no RSA signing, no key pairs.
 * **Create:** `deploy/init-env.sh` makes every secret from the system CSPRNG on the host. Nothing is a default value ([`init_env_test.sh`](../../deploy/test/init_env_test.sh)).
 * **Store and share:** secrets from outside stay in the host env file, and the internal service credentials in the `keys` volume, both readable only by root. They reach each container as files (mode 0400), never as environment variables, and each container gets only its own ([`compose.yaml`](../../deploy/compose/compose.yaml), checked by [`compose_test.sh`](../../deploy/test/compose_test.sh)). A shared secret is held by at most two parties (a service and its client). This is a file-based store, not a vault server; see V13.3.1 in [`asvs-l2.md`](asvs-l2.md).
 * **Rotate:** `SESSION_SECRET` when someone who knew it leaves or when it may have leaked. Rotating it signs every user out. Database, S3 and SMTP credentials and the Google client secret: rotate at the provider, update the env file, restart. There is no fixed period; rotation follows a leak or a change of people, as NIST SP 800-57 allows for symmetric keys whose exposure is limited.
-* **Destroy:** remove the value from the env file and from the provider, and run `deploy/backup/deploy.sh up -d`; it recreates the services whose secrets changed. The internal credentials are replaced with `keys rotate` ([deploy runbook](../runbooks/deploy.md#rotate-the-internal-credentials)).
+* **Destroy:** remove the value from the env file and from the provider, and run `deploy/backup/deploy.sh up -d`; it recreates the services whose secrets changed. The internal credentials are replaced with `keys rotate` ([deploy runbook](../runbooks/deploy-reference.md#rotate-the-internal-credentials)).
 * **Agility:** the Argon2id parameters are read from each stored hash, so they can be raised without a migration (old hashes keep working). Changing the session algorithm is a code change that signs everyone out.
 
 ## Log inventory

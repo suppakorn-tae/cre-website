@@ -101,7 +101,7 @@ Test names in backticks are Go, Vitest or Playwright tests in the linked file. I
 | 8.27 Secure system architecture and engineering principles | Layers point downward; authorisation in services and repositories; no admin bypass; results stored at submit and never recalculated on read; security checks fail closed; least-privilege database roles; segregated networks. | [architecture decisions][ad]; [owasp-top-10.md: A06](owasp-top-10.md#a062025-insecure-design) | Met |
 | 8.28 Secure coding | sqlc-generated queries with parameters only; `html/template` and React escaping; no `eval`, no OS commands; typed handlers generated from the contract; `gosec`, golangci-lint, ESLint and TypeScript strict in CI. | [.golangci.yml][golangci]; [ci.yml][ci]; [owasp-top-10.md: A05](owasp-top-10.md#a052025-injection) | Met |
 | 8.29 Security testing in development and acceptance | Security tests run the real router against Postgres and Valkey on every backend change; responses are checked against the contract; every e2e spec fails on a CSP violation; the ZAP baseline scan fails on medium or high alerts, and `zap` is a required check on `main`, so a failing scan blocks the merge. An active scan is proposed in [asvs-l2.md](asvs-l2.md#proposal-zap-active-scan) but not run. | [security_test.go][sectest]; [contract.go][contract]; [e2e/zap/scan.sh][zap]; [ci-e2e.yml][ci-e2e]; [Required checks][contrib-checks] | Met |
-| 8.31 Separation of development, test and production environments | Separate compose overlays for dev, e2e and production, each with its own env file. Production runs pinned images and refuses to start without real secrets; Mailpit and lifted rate limits exist only in dev and e2e; staging is a separate deploy. | [compose.yaml][compose-dev]; [compose.test.yaml][compose-test-yaml]; [compose.prod.yaml][compose-prod]; [dev.md][dev]; [Every deploy][deploy-every] | Met |
+| 8.31 Separation of development, test and production environments | Separate compose overlays for dev, e2e and production, each with its own env file. Production runs pinned images and refuses to start without real secrets; Mailpit and lifted rate limits exist only in dev and e2e; staging is a separate deploy. | [compose.yaml][compose-dev]; [compose.test.yaml][compose-test-yaml]; [compose.prod.yaml][compose-prod]; [dev.md][dev]; [Deploy a version][deploy-every] | Met |
 | 8.32 Change management | Every change is a PR with a template, Conventional Commit titles, six required checks and one approving review, both enforced by branch protection for everyone but the one admin. The admin's own merges still follow the CONTRIBUTING merge rules (green checks, reviewer verdict). The human merge for hotspots is a CONTRIBUTING rule; releases are SemVer tags on built images; each deploy is logged with its digests; roll back is documented. | [CONTRIBUTING.md][contrib]; [pull_request_template.md][pr-template]; [pr-lint.yml][pr-lint]; [Cut a release][deploy-release]; [Roll back][deploy-rollback] | Met |
 | 8.33 Test information | Backend tests start a fresh Postgres in a container and build their data with fixtures; the e2e stack signs up its own users; the only seed is the indicator catalogue. No production data is used in tests; research data leaves only pseudonymised. | [postgres.go][testutil-pg]; [fixtures_account.go][fixtures]; [global-setup.ts][e2e-setup]; [seed][seed] | Met |
 | 8.34 Protection of information systems during audit testing | ZAP and load tests run against the local e2e and load-test stacks, never production. The restore check restores into a scratch instance and deletes it; investigating a mistake restores to a separate instance. | [dev.md: D1][dev-e2e]; [dev.md: E][dev-load]; [Scenario C][restore-c] | Met |
@@ -173,11 +173,11 @@ What the repo cannot close. Each one has a comment on the issue that explains wh
 [dev-load]: ../runbooks/dev.md#e-load-test
 [deploy]: ../runbooks/deploy.md
 [deploy-flow]: ../runbooks/deploy.md#how-a-deploy-flows
-[deploy-secrets]: ../runbooks/deploy.md#secrets
-[deploy-db-roles]: ../runbooks/deploy.md#database-roles
-[deploy-clock]: ../runbooks/deploy.md#clock
+[deploy-secrets]: ../runbooks/deploy-reference.md#secrets
+[deploy-db-roles]: ../runbooks/deploy-reference.md#database-roles
+[deploy-clock]: ../runbooks/deploy-reference.md#clock
 [deploy-release]: ../runbooks/deploy.md#cut-a-release
-[deploy-every]: ../runbooks/deploy.md#every-deploy
+[deploy-every]: ../runbooks/deploy.md#deploy-a-version
 [deploy-rollback]: ../runbooks/deploy.md#roll-back
 [restore]: ../runbooks/restore.md
 [restore-c]: ../runbooks/restore.md#scenario-c-restore-check-and-drill
