@@ -1,6 +1,6 @@
 # Repo structure
 
-What each folder holds, and where new code goes. Rules for agents (ownership, hard rules) are in [AGENTS.md](../AGENTS.md); conventions for branches, commits and PRs are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+What each folder holds, and where new code goes. How the pieces work together is in [architecture.md](architecture.md); how to add a feature step by step is in [guides/add-a-feature.md](guides/add-a-feature.md). Rules for agents (ownership, hard rules) are in [AGENTS.md](../AGENTS.md); conventions for branches, commits and PRs are in [CONTRIBUTING.md](../CONTRIBUTING.md). All docs: [docs/README.md](README.md).
 
 > [!NOTE]
 > **Generated, do not edit by hand.** Run `make gen` instead:
@@ -8,22 +8,22 @@ What each folder holds, and where new code goes. Rules for agents (ownership, ha
 
 ## Top level
 
-| Folder | What it is |
-| --- | --- |
-| [`backend/`](#backend) | Go module: the api, the worker and the migrate binaries |
-| [`web/`](#web) | Next.js app (TypeScript) |
-| [`contracts/`](#contracts) | OpenAPI contract, the single source of the API shape |
-| [`deploy/`](#deploy) | Docker Compose files, Caddy config, backup container |
-| [`e2e/`](#e2e) | Playwright end-to-end tests and their stack |
-| [`loadtest/`](#loadtest) | k6 load test, its stack, seed and results |
-| [`docs/`](#docs) | Specs, runbooks, accessibility reports, brand assets |
-| `.github/` | CI workflows (`ci.yml`, `ci-e2e.yml`, `pr-lint.yml`, `release.yml`, `specs-pdf.yml`; see the [CI runbook](runbooks/ci.md)), Dependabot, CODEOWNERS, PR template |
+| Folder                     | What it is                                                                                                                                                      |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`backend/`](#backend)     | Go module: the api, the worker and the migrate binaries                                                                                                         |
+| [`web/`](#web)             | Next.js app (TypeScript)                                                                                                                                        |
+| [`contracts/`](#contracts) | OpenAPI contract, the single source of the API shape                                                                                                            |
+| [`deploy/`](#deploy)       | Docker Compose files, Caddy config, backup container                                                                                                            |
+| [`e2e/`](#e2e)             | Playwright end-to-end tests and their stack                                                                                                                     |
+| [`loadtest/`](#loadtest)   | k6 load test, its stack, seed and results                                                                                                                       |
+| [`docs/`](#docs)           | Architecture, guides, glossary, specs, runbooks, security mappings, accessibility reports, brand assets                                                         |
+| `.github/`                 | CI workflows (`ci.yml`, `ci-e2e.yml`, `pr-lint.yml`, `release.yml`, `specs-pdf.yml`; see the [CI runbook](runbooks/ci.md)), Dependabot, CODEOWNERS, PR template |
 
-Root files: `Makefile` (all commands, see the [README](../README.md#-commands)), `package.json` and `pnpm-workspace.yaml` (pnpm workspace: `web`, `e2e`), `commitlint.config.js`, `.nvmrc`.
+Root files: `Makefile` (all commands, see [Make targets](runbooks/dev.md#make-targets)), `package.json` and `pnpm-workspace.yaml` (pnpm workspace: `web`, `e2e`), `commitlint.config.js`, `.nvmrc`.
 
 ## backend
 
-A request flows **handler → service → repository (sqlc) → PostgreSQL**. Each layer only calls the one below it.
+A request flows **handler → service → repository (sqlc) → PostgreSQL**. Each layer only calls the one below it ([why and how](architecture.md#backend)).
 
 ```text
 backend/
@@ -103,7 +103,7 @@ web/
 
 Features: account, admin (users, advice, thresholds, audit, export), assessment, auth (login, register, reset), compare, dashboard, legal, plan, projects, reports, results (overview, table, heatmap, hvh), shell (header, menus, session gate, step indicator), versions.
 
-Styling rules are in [`web/README.md`](../web/README.md).
+Styling rules are in [`web/README.md`](../web/README.md). How the web app talks to the api is in [architecture.md](architecture.md#web) and [guides/api.md](guides/api.md#the-web-client).
 
 ## contracts
 
@@ -156,24 +156,29 @@ e2e/
 
 ## docs
 
-| Folder | What it is |
-| --- | --- |
-| [`specs/`](specs/README.md) | Requirements, risk engine, architecture, database, user flow, UX/UI (hi-fi, wireframes, review feedback). **The source of truth.** |
-| [`runbooks/`](runbooks/dev.md) | `dev.md` (run it locally), `ci.md` (checks, merge and release pipeline), `deploy.md` (production steps) with `deploy-reference.md` (background), `restore.md` (backups), `incident.md` (security events) |
-| [`a11y/`](a11y/audit-2026-11.md) | WCAG 2.2 AA audit and the colour-contrast report |
-| [`brand/`](brand/README.md) | Logo, mark and app icons (the source; copied into `web/` and `backend/templates/report/`) |
+| Folder                                                                                           | What it is                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`architecture.md`](architecture.md), [`glossary.md`](glossary.md), [`features.md`](features.md) | How the system works, the words it uses and what it does for users. [`README.md`](README.md) lists every doc                                                                                             |
+| [`guides/`](guides/add-a-feature.md)                                                             | `add-a-feature.md` (one change from contract to test) and `api.md` (API conventions for clients)                                                                                                         |
+| [`specs/`](specs/README.md)                                                                      | Requirements, risk engine, architecture, database, user flow, UX/UI (hi-fi, wireframes, review feedback). **The source of truth.**                                                                       |
+| [`runbooks/`](runbooks/dev.md)                                                                   | `dev.md` (run it locally), `ci.md` (checks, merge and release pipeline), `deploy.md` (production steps) with `deploy-reference.md` (background), `restore.md` (backups), `incident.md` (security events) |
+| [`security/`](security/policies.md)                                                              | Security policies and the ASVS, OWASP Top 10 and ISO 27001 mappings                                                                                                                                      |
+| [`a11y/`](a11y/audit-2026-11.md)                                                                 | WCAG 2.2 AA audit and the colour-contrast report                                                                                                                                                         |
+| [`brand/`](brand/README.md)                                                                      | Logo, mark and app icons (the source; copied into `web/` and `backend/templates/report/`)                                                                                                                |
 
 ## Where does new code go?
 
-| You are adding… | Put it in |
-| --- | --- |
-| An API endpoint | `contracts/openapi/paths/<domain>.yaml` (contract issue) → `make gen` → `handler/<domain>/` → `service/<domain>/` → `dal/queries/<domain>.sql` |
-| A database change | `backend/migrations/` (timestamped up and down; infra issue) |
-| A scoring rule | `backend/internal/engine/` (pure, with table tests) |
-| A call to an outside system | `backend/internal/adapter/<name>/` |
-| A background job | `backend/internal/worker/<job>/` |
-| A screen or part of one | `web/src/features/<feature>/`, its route in `web/src/app/`, strings in `web/messages/th/<feature>.json` |
-| A component used by several features | `web/src/components/ui/` (export it from `index.ts`) |
-| A colour, size or spacing value | A token in `web/src/styles/tokens.css` |
-| Sample data for mock mode | `web/src/features/<feature>/mocks.ts`, handlers in `web/src/mocks/` |
-| An end-to-end test | `e2e/tests/` (needs the real api) or `e2e/mock/` (UI only) |
+Step by step, with a worked example: [guides/add-a-feature.md](guides/add-a-feature.md).
+
+| You are adding…                      | Put it in                                                                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| An API endpoint                      | `contracts/openapi/paths/<domain>.yaml` (contract issue) → `make gen` → `handler/<domain>/` → `service/<domain>/` → `dal/queries/<domain>.sql` |
+| A database change                    | `backend/migrations/` (timestamped up and down; infra issue)                                                                                   |
+| A scoring rule                       | `backend/internal/engine/` (pure, with table tests)                                                                                            |
+| A call to an outside system          | `backend/internal/adapter/<name>/`                                                                                                             |
+| A background job                     | `backend/internal/worker/<job>/`                                                                                                               |
+| A screen or part of one              | `web/src/features/<feature>/`, its route in `web/src/app/`, strings in `web/messages/th/<feature>.json`                                        |
+| A component used by several features | `web/src/components/ui/` (export it from `index.ts`)                                                                                           |
+| A colour, size or spacing value      | A token in `web/src/styles/tokens.css`                                                                                                         |
+| Sample data for mock mode            | `web/src/features/<feature>/mocks.ts`, handlers in `web/src/mocks/`                                                                            |
+| An end-to-end test                   | `e2e/tests/` (needs the real api) or `e2e/mock/` (UI only)                                                                                     |

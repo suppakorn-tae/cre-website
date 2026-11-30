@@ -1,5 +1,7 @@
 # Contributing
 
+Branch, commit and PR rules. For how the system works see [architecture.md](docs/architecture.md); to add a feature step by step see [the guide](docs/guides/add-a-feature.md); every doc is listed in [docs/README.md](docs/README.md).
+
 ## Branches
 
 - Name: `<type>/IO-<n>-<short-kebab-slug>`, lowercase, at most 50 characters.
