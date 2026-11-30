@@ -12,6 +12,8 @@
 #
 #   COMPOSE_EXTRA=compose.prod.yaml deploy/backup/deploy.sh up -d
 #
+# PUBLIC_NET_IPV6=true in the env file adds compose.ipv6.yaml (IPv6 on public-net).
+#
 # Env comes from ./.env (repo root) unless ENV_FILE is set. When neither
 # ./.env nor deploy/compose/.env exists but ./.env.prod does (the production
 # server), it uses ./.env.prod and adds compose.prod.yaml, with a notice.
@@ -114,6 +116,21 @@ for f in $(printf '%s' "${COMPOSE_EXTRA:-}" | tr ',' ' '); do
   }
   files="$files -f $f"
 done
+
+# IPv6 on public-net (IO-287), one flag like BACKUP_ENABLED. Off by default: a
+# host without IPv6 must not need it. Docker only passes the real client
+# address of an IPv6 visitor to Caddy when the daemon has "ip6tables": true
+# and "userland-proxy": false, so say so when the daemon still has the proxy.
+case "$(printf '%s' "${PUBLIC_NET_IPV6:-false}" | tr '[:upper:]' '[:lower:]')" in
+  true | 1 | yes | on)
+    files="$files -f $cdir/compose.ipv6.yaml"
+    if [ "${1:-}" = up ] && docker info 2>/dev/null | grep -q 'EnableUserlandProxy: true'; then
+      echo "deploy.sh: warning: PUBLIC_NET_IPV6 is on but the Docker daemon still has the userland proxy;" \
+        "IPv6 visitors may show the Docker gateway address. Set \"ip6tables\": true and" \
+        "\"userland-proxy\": false in /etc/docker/daemon.json and restart Docker (docs/runbooks/deploy.md, Enable IPv6)." >&2
+    fi
+    ;;
+esac
 
 # Production images: pin IMAGE_TAG to digests.
 digest_file=${DIGEST_FILE:-$root/.env.digests}

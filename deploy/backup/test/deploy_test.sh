@@ -26,6 +26,7 @@ case "$1" in
     ;;
   image) printf '%s@%s\n' "${5%:*}" "$(dig "$5")" ;;
   version) echo "${STUB_ENGINE:-29.0.0}" ;;
+  info) echo "  EnableUserlandProxy: ${STUB_USERLAND_PROXY:-false}" ;;
   compose)
     if [ "$2" = version ]; then echo "${STUB_COMPOSE:-2.40.0}"; exit 0; fi
     echo "compose $* api=${IMAGE_DIGEST_API:-} web=${IMAGE_DIGEST_WEB:-}" >>"$DOCKER_LOG"
@@ -217,6 +218,26 @@ check "a new SESSION_SECRET keeps the worker hash" [ "$(rev_of worker)" = "$work
 check "a new SESSION_SECRET keeps the db hash" [ "$(rev_of db)" = "$db1" ]
 check "the hash is not the secret" [ -z "$(grep rotated-session "$work/docker.log.rev")" ]
 check "dev no pin file" [ ! -f "$work/digests" ]
+
+# IPv6 on public-net is opt-in: compose.ipv6.yaml joins the file list only
+# when PUBLIC_NET_IPV6 is true, and `up` warns while the daemon still has the
+# userland proxy (IO-287).
+ds_run "BACKUP_ENABLED=false" -- up -d
+check "no ipv6 file by default" [ -z "$(grep compose.ipv6.yaml "$work/docker.log")" ]
+ds_run "BACKUP_ENABLED=false
+PUBLIC_NET_IPV6=false" -- up -d
+check "no ipv6 file when off" [ -z "$(grep compose.ipv6.yaml "$work/docker.log")" ]
+ds_run "BACKUP_ENABLED=false
+PUBLIC_NET_IPV6=true" -- up -d
+check "ipv6 file when on" has "compose.ipv6.yaml" "$work/docker.log"
+check "no warning without the userland proxy" [ -z "$(printf '%s' "$out" | grep 'userland proxy')" ]
+ds_run "BACKUP_ENABLED=false
+PUBLIC_NET_IPV6=True" STUB_USERLAND_PROXY=true -- up -d
+check "ipv6 flag is case-insensitive" has "compose.ipv6.yaml" "$work/docker.log"
+check "warns while the userland proxy is on" said "userland proxy"
+ds_run "BACKUP_ENABLED=false
+PUBLIC_NET_IPV6=true" STUB_USERLAND_PROXY=true -- ps
+check "ps does not warn" [ -z "$(printf '%s' "$out" | grep 'userland proxy')" ]
 
 [ "$fails" -eq 0 ] || {
   echo "$fails failure(s)"
