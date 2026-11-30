@@ -369,6 +369,7 @@ services:
     environment:
       # Render limit, read by gotenberg-start.sh (Gotenberg's own default is 30s).
       GOTENBERG_API_TIMEOUT: ${GOTENBERG_API_TIMEOUT:-90s}
+      GOTENBERG_CHROMIUM_START_TIMEOUT: ${GOTENBERG_CHROMIUM_START_TIMEOUT:-90s}
     volumes:
       - ./init/gotenberg-start.sh:/opt/cre/gotenberg-start.sh:ro
       - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: gotenberg } }

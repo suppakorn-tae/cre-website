@@ -13,17 +13,29 @@ if [ -z "$pw" ]; then
 fi
 export GOTENBERG_API_BASIC_AUTH_USERNAME=cre GOTENBERG_API_BASIC_AUTH_PASSWORD="$pw"
 unset pw
+# duration <name> <value>: exits unless value is a positive Go duration such
+# as 90s, 2m or 1m30s.
+duration() {
+  if ! printf '%s\n' "$2" | grep -Eq '^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$' ||
+    ! printf '%s\n' "$2" | grep -q '[1-9]'; then
+    echo "gotenberg-start: $1=\"$2\" is not a positive duration such as 90s or 2m" >&2
+    exit 1
+  fi
+}
 # How long Gotenberg lets one render run before it answers 504. Its own
-# default is 30s, too short for a small host. A Go duration such as 90s or 2m;
-# keep it under the worker's PDF_TIMEOUT so Gotenberg answers first.
+# default is 30s, too short for a small host. Keep it under the worker's
+# PDF_TIMEOUT so Gotenberg answers first.
 api_timeout=${GOTENBERG_API_TIMEOUT:-90s}
-if ! printf '%s\n' "$api_timeout" | grep -Eq '^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$' ||
-  ! printf '%s\n' "$api_timeout" | grep -q '[1-9]'; then
-  echo "gotenberg-start: GOTENBERG_API_TIMEOUT=\"$api_timeout\" is not a positive duration such as 90s or 2m" >&2
-  exit 1
-fi
+duration GOTENBERG_API_TIMEOUT "$api_timeout"
+# How long Chromium may take to start, at boot and on each automatic restart
+# (every 100 renders). Its own default is 20s; on a small host the first start
+# took over 30s, so the render failed with "process first start: context
+# deadline exceeded" and the retry hit "browser start already in progress".
+start_timeout=${GOTENBERG_CHROMIUM_START_TIMEOUT:-90s}
+duration GOTENBERG_CHROMIUM_START_TIMEOUT "$start_timeout"
 # TLS only (ASVS V12.3.3), with the certificate from the keys service.
 exec gotenberg --api-enable-basic-auth --api-disable-download-from \
   --api-timeout "$api_timeout" \
+  --chromium-auto-start --chromium-start-timeout "$start_timeout" \
   --api-tls-cert-file "${GOTENBERG_KEYS_DIR:-/run/cre}/tls/tls.crt" \
   --api-tls-key-file "${GOTENBERG_KEYS_DIR:-/run/cre}/tls/tls.key" "$@"

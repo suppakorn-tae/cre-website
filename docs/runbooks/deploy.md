@@ -535,6 +535,12 @@ deploy/backup/deploy.sh logs gotenberg | tail -20   # a 504 or "context deadline
 deploy/backup/deploy.sh logs worker | grep -i "gotenberg"
 ```
 
+If Gotenberg logs `process first start: context deadline exceeded` (often
+followed by `browser start already in progress`), Chromium itself was slower
+to start than `GOTENBERG_CHROMIUM_START_TIMEOUT` (default `90s`). Gotenberg
+starts Chromium when the container boots (`--chromium-auto-start`) and again
+after every 100 renders; raise that value for a very slow host.
+
 The worker log shows `pdf: gotenberg render failed: status 504` when Gotenberg
 gave up first (raise `GOTENBERG_API_TIMEOUT`), or `pdf: post to gotenberg:
 ... context deadline exceeded` when the worker did (raise `PDF_TIMEOUT`). A

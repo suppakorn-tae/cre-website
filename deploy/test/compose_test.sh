@@ -146,6 +146,7 @@ check_secrets() {
   # PDF render limits: Gotenberg answers first (90s), then the worker's own
   # attempt limit (120s), and two attempts fit in the job limit (5m).
   eq "gotenberg render limit" '.services.gotenberg.environment.GOTENBERG_API_TIMEOUT' 90s
+  eq "gotenberg chromium start limit" '.services.gotenberg.environment.GOTENBERG_CHROMIUM_START_TIMEOUT' 90s
   # Its /health is slow on a small host: a 3s health check killed curl
   # mid-handshake ("TLS handshake error ... connection reset by peer").
   eq "gotenberg health check timeout" '.services.gotenberg.healthcheck.timeout' 25s
