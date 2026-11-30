@@ -136,7 +136,7 @@ Stop: `make down`. Data stays in Docker volumes. For an empty database, see [Res
 ### Local admin account
 
 Goal: an admin user on your local stack. There is no admin sign-up, so you sign up as a normal user and promote the account.
-**Never do this on a real deployment.**
+On a real deployment, use [`deploy/grant-admin.sh`](../../deploy/grant-admin.sh) instead ([Set up a new server](deploy.md#set-up-a-new-server)): it also writes the audit row.
 Needs: way A running.
 
 1. Sign up at <https://localhost> as, for example, `admin@example.com`.

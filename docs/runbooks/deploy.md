@@ -130,7 +130,15 @@ Run commands on the server, from the repository root, unless a step says otherwi
 
     Check: [Deploy a version](#deploy-a-version) step 5 passes.
 
-12. Go through the [staging acceptance checklist](deploy-reference.md#staging-acceptance-checklist).
+12. Make the first admin. Sign up on the site with the admin's e-mail and enter the code, then run [`deploy/grant-admin.sh`](../../deploy/grant-admin.sh). It asks for the e-mail, asks you to confirm, sets the role and writes a `user_role_change` row to the audit log in one transaction. Later admins: an admin changes the role at `/admin/users`.
+
+    ```sh
+    deploy/grant-admin.sh
+    ```
+
+    Check: it prints `<e-mail> is now an admin`, and `/admin/users` loads after a reload.
+
+13. Go through the [staging acceptance checklist](deploy-reference.md#staging-acceptance-checklist).
 
     Check: every item is ticked.
 
