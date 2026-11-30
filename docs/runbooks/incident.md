@@ -14,7 +14,7 @@ export ENV_FILE=.env.prod COMPOSE_EXTRA=compose.prod.yaml
 ```
 
 Database commands use the schema owner, as in
-[Database roles](deploy.md#database-roles). Change `cre_owner` and `cre` if
+[Database roles](deploy-reference.md#database-roles). Change `cre_owner` and `cre` if
 you changed `POSTGRES_USER` or `POSTGRES_DB`.
 
 ## 1. Open a record
@@ -28,7 +28,7 @@ pseudonym, never by e-mail.
 
 Production containers log to the host journal, which keeps them after a
 container is recreated, for the retention set in
-[Logs](deploy.md#logs) (90 days by default). If logs are shipped, the log
+[Logs](deploy-reference.md#logs) (90 days by default). If logs are shipped, the log
 host has a copy the app host cannot change. Still save a copy for the
 incident record before any restart, redeploy or roll back:
 
@@ -78,7 +78,7 @@ for a release.
 
 After each change, run `bash deploy/init-env.sh --check .env.prod`, then
 `deploy/backup/deploy.sh up -d`, then the health check in
-[What upgrade.sh does, by hand](deploy.md#what-upgradesh-does-by-hand) step 6. Update the team secret store.
+[What upgrade.sh does, by hand](deploy-reference.md#what-upgradesh-does-by-hand) step 6. Update the team secret store.
 Always go through `deploy.sh`: secrets reach the containers as files, and
 plain `docker compose up -d` does not notice that a file's content changed.
 `deploy.sh` labels each service with a hash of its own secrets, so `up -d`
@@ -87,13 +87,13 @@ recreates exactly the services whose secrets changed.
 | Secret | Where to make a new one | Notes |
 | --- | --- | --- |
 | `SESSION_SECRET` | `openssl rand -hex 32` | Logs every user out. |
-| `APP_DB_PASSWORD` | `openssl rand -hex 24`, set in both `APP_DB_PASSWORD` and `DATABASE_URL` | `migrate` sets it on the `cre_app` role at start ([Database roles](deploy.md#database-roles)). |
+| `APP_DB_PASSWORD` | `openssl rand -hex 24`, set in both `APP_DB_PASSWORD` and `DATABASE_URL` | `migrate` sets it on the `cre_app` role at start ([Database roles](deploy-reference.md#database-roles)). |
 | `POSTGRES_PASSWORD` (`cre_owner`) | `openssl rand -hex 24`. First run `ALTER ROLE cre_owner PASSWORD '<new>'` with `deploy/backup/deploy.sh exec db psql -U cre_owner -d cre`, then put it in `POSTGRES_PASSWORD` and `MIGRATE_DATABASE_URL` | The postgres image reads `POSTGRES_PASSWORD` only when it creates an empty database, so changing the file alone does nothing. |
 | `SMTP_PASSWORD` | Brevo, SMTP & API, SMTP tab: create a new key, delete the old one | |
 | `GOOGLE_CLIENT_SECRET` | Google Cloud Console, Credentials, the OAuth client: add a secret, deploy, then delete the old one | |
 | `BACKUP_S3_KEY` / `BACKUP_S3_SECRET` | The off-site bucket provider | Also check the bucket's access log for reads you did not make. |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` (the RustFS root key) | `openssl rand -hex 10` and `openssl rand -hex 20` | Only rustfs and `s3-init` use it; the app has its own `cre-app` user. `up -d` recreates rustfs with the new key, and the stored objects stay readable (tried on 29 Nov 2026). |
-| Internal credentials (Valkey users, Gotenberg, RustFS `cre-app` and `cre-mirror`) | `deploy/backup/deploy.sh run --rm keys rotate` | Not in `.env.prod`. Then follow [Rotate the internal credentials](deploy.md#rotate-the-internal-credentials). |
+| Internal credentials (Valkey users, Gotenberg, RustFS `cre-app` and `cre-mirror`) | `deploy/backup/deploy.sh run --rm keys rotate` | Not in `.env.prod`. Then follow [Rotate the internal credentials](deploy-reference.md#rotate-the-internal-credentials). |
 | `BACKUP_CIPHER_PASS` | Do not change it | Existing backups need it to restore. If it leaked together with bucket access, treat the backups as exposed data (step 5) and rotate the bucket keys. |
 
 ## 5. If personal data was exposed
@@ -113,7 +113,7 @@ and their projects and assessments (see
 ## 6. Close and learn
 
 * Restore what you turned off, and confirm with the checks in
-  [Every deploy](deploy.md#every-deploy).
+  [Deploy a version](deploy.md#deploy-a-version).
 * In the incident issue write: the timeline, the cause, what was exposed or
   changed, the fix (with its PR), and what changes so it does not happen
   again: a test, a CI check, a rule in [policies.md](../security/policies.md)

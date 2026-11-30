@@ -334,8 +334,8 @@ Every folder, what it does and where new code goes: [**docs/repo-structure.md**]
 | 📐 | [**Specs**](docs/specs/README.md): requirements, risk engine, architecture, database, UX/UI. **The source of truth.** |
 | 🧩 | **Diagrams**: [use cases](docs/specs/requirements/cre-usecase-diagram.pdf) · [user flow](docs/specs/user-flow/cre-userflow.drawio) · [ER overview](docs/specs/database/figures/er-overview.pdf) · [wireframes](docs/specs/ux-ui/CRE-wireframes.drawio) · [hi-fi UI](docs/specs/ux-ui/CRE-hifi-ui.drawio). Open the `.drawio` files at [app.diagrams.net](https://app.diagrams.net). |
 | ♿ | [**Accessibility**](docs/a11y/audit-2026-11.md): WCAG 2.2 AA audit and the [contrast report](docs/a11y/contrast-2026-11.md) |
-| 💻 | [**Dev runbook**](docs/runbooks/dev.md): five ways to run the app, a local admin account and troubleshooting |
-| 🚢 | [**Deploy runbook**](docs/runbooks/deploy.md): production deploy, including [Google sign-in setup](docs/runbooks/deploy.md#google-sign-in) |
+| 💻 | [**Dev runbook**](docs/runbooks/dev.md): five ways to run the app, a local admin account and troubleshooting by symptom |
+| 🚢 | [**Deploy runbook**](docs/runbooks/deploy.md): production deploy and troubleshooting by symptom, with the [reference](docs/runbooks/deploy-reference.md) and [Google sign-in setup](docs/runbooks/deploy-reference.md#google-sign-in) |
 | 💾 | [**Restore runbook**](docs/runbooks/restore.md): backups and restore |
 | 🗂️ | [**Repo structure**](docs/repo-structure.md): what each folder does and where new code goes |
 | 🎨 | [**Brand**](docs/brand/README.md): logo, mark and app icons |
