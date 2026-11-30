@@ -78,7 +78,7 @@ for a release.
 
 After each change, run `bash deploy/init-env.sh --check .env.prod`, then
 `deploy/backup/deploy.sh up -d`, then the health check in
-[Every deploy](deploy.md#every-deploy) step 6. Update the team secret store.
+[What upgrade.sh does, by hand](deploy.md#what-upgradesh-does-by-hand) step 6. Update the team secret store.
 Always go through `deploy.sh`: secrets reach the containers as files, and
 plain `docker compose up -d` does not notice that a file's content changed.
 `deploy.sh` labels each service with a hash of its own secrets, so `up -d`

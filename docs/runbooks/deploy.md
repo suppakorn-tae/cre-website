@@ -19,7 +19,7 @@ flowchart TD
     img --> stg["Staging: deploy by SHA"]
     stg --> vtag["Cut a release:<br/>push tag v1.4.0 on that commit"]
     vtag --> rel2["release.yml adds tag v1.4.0<br/>to the same digest<br/>and creates the GitHub release"]
-    rel2 --> tag["You set IMAGE_TAG=v1.4.0<br/>in .env.prod on the server"]
+    rel2 --> tag["On the server:<br/>deploy/upgrade.sh v1.4.0<br/>checks out the tag, sets IMAGE_TAG"]
     tag --> pull["deploy.sh pull<br/>resolves the tag to digests,<br/>records them, pulls"]
     pull --> up["deploy.sh up -d<br/>runs image@sha256:...,<br/>logs the deploy"]
     up --> mig["migrate runs to completion"]
@@ -437,63 +437,50 @@ It builds the images and prints the tags a release would get.
 
 ## Every deploy
 
-Run on the server, from the repository root. Each step has a check; do not go on if it fails.
+Run on the server, from the repository root. One command does the whole
+upgrade; no exports are needed (it reads `.env.prod` and adds
+`compose.prod.yaml` itself).
 
-1. **Pick the version** (production) or the full 40-character SHA (staging).
+1. **Pick the version** (production) or the full 40-character SHA (staging),
+   and check that its `release` run succeeded (see [Cut a release](#cut-a-release)):
 
    ```sh
    gh release list --limit 5
    ```
 
-   Check: the version's `release` run succeeded (see [Cut a release](#cut-a-release)).
-
-2. **Match the checkout.** The compose files must come from the same commit as the images.
+2. **See the plan.** It changes nothing (it only runs `git fetch --tags`):
 
    ```sh
-   git fetch origin --tags && git checkout v1.4.0
+   deploy/upgrade.sh --dry-run v1.4.0
    ```
 
-   Check: `git describe --tags --exact-match` prints the version (for a SHA, `git rev-parse HEAD` prints it).
+   Read the [settings report](#new-settings-between-versions): new required
+   settings must be added before the upgrade can run.
 
-3. **Set the tag** in `.env.prod`: edit the line `IMAGE_TAG=v1.4.0`.
-
-   Check: `grep ^IMAGE_TAG .env.prod` shows it.
-
-4. **Pin and pull the images.** The wrapper reads `ENV_FILE`, maps `BACKUP_ENABLED` to the `backup` profile, runs preflight, builds the backup image and adds each file in `COMPOSE_EXTRA` (space or comma separated; relative names resolve in `deploy/compose`) after `compose.yaml` and `compose.backup.yaml`. With `compose.prod.yaml`, `pull` first resolves `IMAGE_TAG` to the four digests and writes them to `.env.digests`.
+3. **Upgrade:**
 
    ```sh
-   export ENV_FILE=.env.prod COMPOSE_EXTRA=compose.prod.yaml
-   deploy/backup/deploy.sh pull --ignore-buildable
+   deploy/upgrade.sh v1.4.0
    ```
 
-   Check: the output lists `IMAGE_DIGEST_API`, `_WORKER`, `_MIGRATE` and `_WEB`, and the four `cre-*` images show `Pulled`. `is not a release version` means `IMAGE_TAG` is `latest`, a branch or a short SHA. `cannot resolve the digest` or `denied` means the tag does not exist or the GHCR login in setup step 2 is missing or expired.
+   Check: it ends with `==> Done`, the previous and the new version and the four
+   `IMAGE_DIGEST_*` lines, and exit code 0. Exit 1 means it stopped with the
+   reason and what to do; exit 2 means it stopped before any change because
+   `.env.prod` needs new settings.
 
-5. **Start.** The `migrate` service runs to completion before `api` and `worker` start. `up` runs the digests in `.env.digests` and refuses to start if they were pinned for another `IMAGE_TAG` (run step 4 again).
+What to look at when it stops:
 
-   ```sh
-   deploy/backup/deploy.sh up -d
-   ```
+| Message | Meaning, and what to do |
+| --- | --- |
+| `the checkout has local changes` | A file in the clone was edited by hand (for example `deploy/compose/init/gotenberg-start.sh`). Settings belong in `.env.prod`. Keep the change aside with `git stash push -m "before v1.4.0"`, or drop it with `git checkout -- <file>`, then run again. |
+| `unknown version` | No such tag after `git fetch --tags`. The script lists the latest tags. |
+| `no images for v1.4.0` | The release build has not finished or failed (`gh run list --workflow release.yml --limit 3`), or the GHCR login expired (`docker login ghcr.io`). Nothing was changed. |
+| `new required settings` (exit 2) | See [New settings between versions](#new-settings-between-versions). Nothing was changed. |
+| `failed the check above` or `pull failed` | `.env.prod` and the checkout are put back; the old version keeps running. Fix the named problem and run again. |
+| `services are not healthy`, `migrate(exit 1)`, `the health check failed` | The new version is deployed but not healthy. Read `deploy/backup/deploy.sh ps -a` and `deploy/backup/deploy.sh logs --tail 50 <service>`, then fix forward or [roll back](#roll-back). |
 
-   Check: `deploy/backup/deploy.sh ps -a` lists every service healthy, the one-shot jobs `keys`, `s3-init` and `migrate` exited with 0, and no `mailpit`. If `s3-init` failed, read `deploy/backup/deploy.sh logs s3-init`. If `migrate` failed, read its log with `deploy/backup/deploy.sh logs migrate` and do not go on.
-
-6. **Check health.**
-
-   ```sh
-   curl -fsS https://conriskexpert.com/api/v1/healthz
-   ```
-
-   Check: HTTP 200. On failure, [roll back](#roll-back).
-
-7. **Confirm the digest** that runs:
-
-   ```sh
-   tail -1 .env.digests.log
-   docker inspect --format '{{.Config.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}' <container>
-   ```
-
-   Check: the log line shows the version and four digests, and each
-   container's image is `...@sha256:` with the digest from that line. The
-   revision label is the commit the version points to.
+Useful options: `--timeout 900` waits longer than the default 600 s for slow
+hosts; `--help` lists them all.
 
 After the first deploy, and after changes to mail, Google or backup, also do this:
 
@@ -505,22 +492,130 @@ After the first deploy, and after changes to mail, Google or backup, also do thi
   shows a full backup in repo1, then run the restore check from
   [restore.md](restore.md).
 
+### New settings between versions
+
+A version can add settings to `deploy/compose/env.prod.example`. Before it
+changes anything, `upgrade.sh` compares that file of the target version with
+`.env.prod`. A key counts as present whether its line is active (`KEY=`) or
+commented (`# KEY=`); comment prose is ignored.
+
+- **Required** (an active `KEY=` line in the example, missing from
+  `.env.prod`): the upgrade stops with exit 2 and lists each key with its
+  comments from the example. Add them by hand, or run
+  `deploy/upgrade.sh --add-missing v1.4.0`: it appends them under
+  `# added by upgrade.sh v1.4.0 on <date>` with the example value. A value of
+  the form `CHANGEME-openssl-rand-hex-<n>` is generated as `init-env.sh` does
+  (`openssl rand -hex <n>`); any other `CHANGEME` is left for you. It then
+  stops: replace every `CHANGEME`, check with
+  `bash deploy/init-env.sh --check .env.prod`, and run the upgrade again.
+- **Optional** (a commented `# KEY=` placeholder in the example): never blocks.
+  The upgrade prints them as "new optional settings in this version" and
+  appends them, still commented and with their comments, under
+  `# added by upgrade.sh v1.4.0 on <date> (optional; defaults apply)`. While
+  commented, the compose default applies; uncomment a line to change it and
+  run `deploy/backup/deploy.sh up -d`.
+- **No longer used** (an active key in `.env.prod` that the example does not
+  list): reported, never deleted. A key you added on purpose shows up here too.
+
+Existing lines are never changed, except `IMAGE_TAG`. Before the first write,
+`.env.prod` is copied to `.env.prod.bak.<UTC timestamp>` (mode kept); the file
+is written in place, so its mode (600) stays. `--dry-run` shows the same report
+and changes nothing.
+
+### What upgrade.sh does, by hand
+
+The steps below are what `deploy/upgrade.sh <version>` runs, in this order. Use
+them when the script cannot run, or to understand where it stopped. Each step
+has a check; do not go on if it fails. By hand, export the production files
+first (`deploy.sh` also falls back to `.env.prod` with a notice when there is
+no `.env`):
+
+```sh
+export ENV_FILE=.env.prod COMPOSE_EXTRA=compose.prod.yaml
+```
+
+`upgrade.sh` first refuses a checkout with local changes, runs
+`git fetch --tags`, checks that the tag and its four images exist, and
+compares the settings (above). Then:
+
+1. **Back up `.env.prod`:** `cp -p .env.prod .env.prod.bak.$(date -u +%Y%m%d%H%M%S)`.
+
+2. **Match the checkout.** The compose files must come from the same commit as the images.
+
+   ```sh
+   git fetch origin --tags && git checkout v1.4.0
+   ```
+
+   Check: `git describe --tags --exact-match` prints the version (for a SHA, `git rev-parse HEAD` prints it).
+
+3. **Set the tag** in `.env.prod`: edit the line `IMAGE_TAG=v1.4.0`.
+
+   Check: `grep ^IMAGE_TAG .env.prod` shows it, and `bash deploy/init-env.sh --check .env.prod` prints `ok`.
+
+4. **Pin and pull the images.** The wrapper reads `ENV_FILE`, maps `BACKUP_ENABLED` to the `backup` profile, runs preflight, builds the backup image and adds each file in `COMPOSE_EXTRA` (space or comma separated; relative names resolve in `deploy/compose`) after `compose.yaml` and `compose.backup.yaml`. With `compose.prod.yaml`, `pull` first runs `init-env.sh --check`, then resolves `IMAGE_TAG` to the four digests and writes them to `.env.digests`.
+
+   ```sh
+   deploy/backup/deploy.sh pull --ignore-buildable
+   ```
+
+   Check: the output lists `IMAGE_DIGEST_API`, `_WORKER`, `_MIGRATE` and `_WEB`, and the four `cre-*` images show `Pulled`. `is not a release version` means `IMAGE_TAG` is `latest`, a branch or a short SHA. `cannot resolve the digest` or `denied` means the tag does not exist or the GHCR login in setup step 2 is missing or expired.
+
+   After a good pull, `upgrade.sh` writes the version that ran before to
+   `.env.upgrade` (`UPGRADE_PREVIOUS`) for `--rollback`.
+
+5. **Start.** The `migrate` service runs to completion before `api` and `worker` start. `up` runs the digests in `.env.digests` and refuses to start if they were pinned for another `IMAGE_TAG` (run step 4 again).
+
+   ```sh
+   deploy/backup/deploy.sh up -d
+   ```
+
+   Check: `deploy/backup/deploy.sh ps -a` lists every service healthy, the one-shot jobs `keys`, `s3-init` and `migrate` exited with 0, and no `mailpit`. If `s3-init` failed, read `deploy/backup/deploy.sh logs s3-init`. If `migrate` failed, read its log with `deploy/backup/deploy.sh logs migrate` and do not go on. (`upgrade.sh` polls this until it holds, up to `--timeout`.)
+
+6. **Check health.** (`upgrade.sh` uses `PUBLIC_BASE_URL` from `.env.prod`.)
+
+   ```sh
+   curl -fsS https://conriskexpert.com/api/v1/healthz
+   ```
+
+   Check: HTTP 200. On failure, [roll back](#roll-back).
+
+7. **Confirm the digest** that runs (`upgrade.sh` prints the pinned digests):
+
+   ```sh
+   tail -1 .env.digests.log
+   docker inspect --format '{{.Config.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}' <container>
+   ```
+
+   Check: the log line shows the version and four digests, and each
+   container's image is `...@sha256:` with the digest from that line. The
+   revision label is the commit the version points to.
+
 ## Roll back
 
-1. Find the previous version: read `.env.digests.log` from the bottom and
-   take the first `tag=` that differs from the bad one (the same version
-   can appear on several lines after a restart or a retry), or pick it from
-   `gh release list`.
-2. Set `IMAGE_TAG` in `.env.prod` to it and run steps 2 to 7 of
-   [Every deploy](#every-deploy) again (check out that version in step 2).
-   `pull` pins the version's digests again.
+```sh
+deploy/upgrade.sh --dry-run --rollback   # shows the version it goes back to
+deploy/upgrade.sh --rollback
+```
+
+`--rollback` deploys `UPGRADE_PREVIOUS` from `.env.upgrade`: the version that
+ran before the last `upgrade.sh` run, also after a failed one. Without that
+file it uses the runbook rule: read `.env.digests.log` from the bottom and take
+the first `tag=` that differs from the current one. A second `--rollback`
+goes forward again. To go to another version, name it:
+`deploy/upgrade.sh v1.3.2`.
 
 Check: the new last line of `.env.digests.log` shows the previous version
 with the same digests as its earlier deploy, and the health check answers 200.
 
 Migrations are forward only. If the bad release ran one, restoring the old
 images is not enough: restore from backup instead (see [restore.md](restore.md)),
-or ship a fix forward.
+or ship a fix forward. `upgrade.sh` refuses to go back past a migration file
+that the older version lacks and lists those files; add `--force` only when
+you know the old version works with the newer schema.
+
+By hand: set `IMAGE_TAG` in `.env.prod` to the previous version and run steps 2
+to 7 of [What upgrade.sh does, by hand](#what-upgradesh-does-by-hand) again
+(check out that version in step 2). `pull` pins the version's digests again.
 
 ## PDF reports fail on a slow server
 
