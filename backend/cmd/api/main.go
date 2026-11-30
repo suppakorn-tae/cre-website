@@ -55,6 +55,7 @@ func main() {
 		os.Exit(1)
 	}
 	l := log.New(os.Stdout, cfg.LogLevel)
+	app.WarnNoTrustedProxies(cfg, l)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

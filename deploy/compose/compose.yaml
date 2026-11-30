@@ -88,7 +88,12 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - { type: volume, source: keys, target: /run/cre, read_only: true, volume: { subpath: caddy } }
-    networks: [public-net, private-net]
+    # A fixed address on private-net: the api trusts X-Forwarded-For from this
+    # one address (TRUSTED_PROXIES in api) and nothing else. IO-287.
+    networks:
+      public-net: {}
+      private-net:
+        ipv4_address: ${CADDY_PRIVATE_IP:-172.30.0.2}
     depends_on: [web, api]
 
   web:
@@ -132,6 +137,11 @@ services:
       TLS_CERT_FILE: /run/cre/tls/tls.crt
       TLS_KEY_FILE: /run/cre/tls/tls.key
       APP_ENV: ${APP_ENV:-production}
+      # Caddy only. Its address is fixed on private-net (networks, below), so
+      # the api believes the client address in X-Forwarded-For from Caddy and
+      # from no other container: web could not forge one. Without it every
+      # session, audit row, rate limit and log line gets Caddy's address.
+      TRUSTED_PROXIES: ${CADDY_PRIVATE_IP:-172.30.0.2}/32
       SESSION_SECRET_FILE: /run/secrets/session_secret
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${PUBLIC_BASE_URL}}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -401,8 +411,16 @@ services:
 
 networks:
   public-net: {}
+  # A fixed subnet, so Caddy can have a fixed address (CADDY_PRIVATE_IP). The
+  # other containers take addresses only from ip_range, which leaves .2 free
+  # whatever order the containers start in. Change all three together if the
+  # subnet clashes with a network on the host or its VPN.
   private-net:
     internal: true
+    ipam:
+      config:
+        - subnet: ${PRIVATE_NET_SUBNET:-172.30.0.0/24}
+          ip_range: ${PRIVATE_NET_RANGE:-172.30.0.128/25}
   egress-net: {}
 
 volumes:

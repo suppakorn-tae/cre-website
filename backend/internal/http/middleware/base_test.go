@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -78,4 +79,77 @@ func TestLoggerNamesTheAccount(t *testing.T) {
 // SetLogAccount outside Logger does nothing (handler tests, workers).
 func TestSetLogAccountWithoutLogger(_ *testing.T) {
 	SetLogAccount(context.Background(), "x")
+}
+
+// RealIP in the compose stack (IO-287): Caddy is the only trusted proxy, a
+// /32 on private-net, so a container beside it (web) cannot pick a client.
+func TestRealIP(t *testing.T) {
+	caddy := netip.MustParsePrefix("172.30.0.2/32")
+	cases := []struct {
+		name    string
+		trusted []netip.Prefix
+		peer    string
+		xff     []string
+		want    string
+	}{
+		{"caddy forwards the client", []netip.Prefix{caddy}, "172.30.0.2:51234", []string{"203.0.113.9"}, "203.0.113.9"},
+		{"ipv6 client", []netip.Prefix{caddy}, "172.30.0.2:51234", []string{"2001:db8::7"}, "2001:db8::7"},
+		{
+			"client-supplied entries to the left are ignored",
+			[]netip.Prefix{caddy},
+			"172.30.0.2:1",
+			[]string{"198.51.100.66, 203.0.113.9"},
+			"203.0.113.9",
+		},
+		{
+			"a header split over lines reads the last line first",
+			[]netip.Prefix{caddy},
+			"172.30.0.2:1",
+			[]string{"198.51.100.66", "203.0.113.9"},
+			"203.0.113.9",
+		},
+		{
+			"another container on private-net cannot forge it",
+			[]netip.Prefix{caddy},
+			"172.30.0.140:1",
+			[]string{"203.0.113.9"},
+			"172.30.0.140",
+		},
+		{"no trusted proxy: the peer is the client", nil, "172.30.0.2:1", []string{"203.0.113.9"}, "172.30.0.2"},
+		{"untrusted peer, spoofed header", []netip.Prefix{caddy}, "198.51.100.1:99", []string{"203.0.113.9"}, "198.51.100.1"},
+		{"trusted peer without the header", []netip.Prefix{caddy}, "172.30.0.2:1", nil, "172.30.0.2"},
+		{"trusted peer with a garbage header", []netip.Prefix{caddy}, "172.30.0.2:1", []string{"not-an-ip"}, "172.30.0.2"},
+		{
+			"multi-hop: skips trusted hops from the right",
+			[]netip.Prefix{caddy, netip.MustParsePrefix("10.0.0.0/8")},
+			"172.30.0.2:1",
+			[]string{"203.0.113.9, 10.1.2.3"},
+			"203.0.113.9",
+		},
+		{
+			"multi-hop: a forged left entry does not win",
+			[]netip.Prefix{caddy, netip.MustParsePrefix("10.0.0.0/8")},
+			"172.30.0.2:1",
+			[]string{"192.0.2.1, 203.0.113.9, 10.1.2.3"},
+			"203.0.113.9",
+		},
+		{"ipv4-mapped peer", []netip.Prefix{caddy}, "[::ffff:172.30.0.2]:1", []string{"203.0.113.9"}, "203.0.113.9"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got string
+			h := RealIP(c.trusted)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got = ClientIP(r.Context())
+			}))
+			req := httptest.NewRequest("GET", "/", nil)
+			req.RemoteAddr = c.peer
+			for _, v := range c.xff {
+				req.Header.Add("X-Forwarded-For", v)
+			}
+			h.ServeHTTP(httptest.NewRecorder(), req)
+			if got != c.want {
+				t.Fatalf("client ip = %q, want %q", got, c.want)
+			}
+		})
+	}
 }

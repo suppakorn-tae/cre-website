@@ -41,6 +41,8 @@ func ClientIP(ctx context.Context) string {
 // RealIP resolves the client address. X-Forwarded-For is believed only when
 // the direct peer is inside trusted (Caddy); entries are read right to left
 // and the first one outside trusted is the client. Otherwise the peer is used.
+// Several header lines count as one list, in order, so the last line (the one
+// the proxy added) is read first.
 func RealIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 	isTrusted := func(a netip.Addr) bool { return inPrefixes(a, trusted) }
 	return func(next http.Handler) http.Handler {
@@ -51,7 +53,7 @@ func RealIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 			}
 			ip := host
 			if peer, err := netip.ParseAddr(host); err == nil && isTrusted(peer) {
-				parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+				parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 				for i := len(parts) - 1; i >= 0; i-- {
 					a, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
 					if err != nil {

@@ -188,6 +188,26 @@ check_secrets() {
     service_completed_successfully,service_completed_successfully
 }
 
+# The client address (IO-287): private-net has a fixed subnet and Caddy a fixed
+# address on it, inside the subnet and outside the pool the other containers
+# draw from. The api trusts X-Forwarded-For from that one address (a /32, not
+# the subnet, so web cannot forge a client address) and no other service needs
+# it: the worker serves no client. Web reaches the api only with GET reads that
+# write no session or audit row.
+check_client_ip() {
+  stack=$1
+  eq "private-net has one fixed subnet" '.networks["private-net"].ipam.config | length' 1
+  eq "caddy has a fixed address on private-net" \
+    '.services.caddy.networks["private-net"].ipv4_address' 172.30.0.2
+  eq "caddy's address is in the subnet and outside the pool" \
+    '.networks["private-net"].ipam.config[0] | "\(.subnet) \(.ip_range)"' "172.30.0.0/24 172.30.0.128/25"
+  eq "api trusts only caddy's address" '.services.api.environment.TRUSTED_PROXIES' 172.30.0.2/32
+  eq "only caddy has a fixed address" \
+    '[.services | to_entries[] | select(.value.networks // {} | to_entries | any(.value.ipv4_address != null)) | .key] | join(",")' caddy
+  eq "web is not a trusted proxy" \
+    '[.services | to_entries[] | select(.value.environment.TRUSTED_PROXIES != null) | .key] | join(",")' api
+}
+
 # Production logs go to the host journal with the tag the forwarder selects
 # (ASVS V16.4.2, V16.4.3; deploy/logs/setup.sh).
 check_logs() {
@@ -199,10 +219,10 @@ check_logs() {
 }
 
 render prod backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
-[ -s "$work/prod.json" ] && check_stack prod api,backup && check_secrets prod 1 && check_logs prod
+[ -s "$work/prod.json" ] && check_stack prod api,backup && check_secrets prod 1 && check_logs prod && check_client_ip prod
 
 render prod-nobackup "" "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
-[ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0 && check_logs prod-nobackup
+[ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0 && check_logs prod-nobackup && check_client_ip prod-nobackup
 
 # A host with backup off need not set any BACKUP_* value: the backup secrets
 # are read from the environment only when the backup profile is on, but the
@@ -219,10 +239,24 @@ for n in nobackup-unset nobackup-unset-prod; do
 done
 
 render dev dev "$compose/.env.example" compose.yaml
-[ -s "$work/dev.json" ] && check_stack dev api && check_secrets dev 0
+[ -s "$work/dev.json" ] && check_stack dev api && check_secrets dev 0 && check_client_ip dev
 
 render e2e test "$here/../../e2e/compose.env" compose.yaml compose.test.yaml
-[ -s "$work/e2e.json" ] && check_secrets e2e 0
+[ -s "$work/e2e.json" ] && check_secrets e2e 0 && check_client_ip e2e
+
+# The load test overlay (loadtest/run.sh) must not change any of it.
+render loadtest "" "$here/../../loadtest/compose.env" compose.yaml "../../loadtest/compose.loadtest.yaml"
+[ -s "$work/loadtest.json" ] && check_client_ip loadtest
+
+# The address can be moved with the env file, and the api follows Caddy.
+printf 'PRIVATE_NET_SUBNET=10.99.0.0/24\nPRIVATE_NET_RANGE=10.99.0.128/25\nCADDY_PRIVATE_IP=10.99.0.5\n' >"$work/moved.env"
+cat "$compose/.env.example" "$work/moved.env" >"$work/moved-full.env"
+render moved dev "$work/moved-full.env" compose.yaml
+if [ -s "$work/moved.json" ]; then
+  stack=moved
+  eq "api trusts caddy's moved address" '.services.api.environment.TRUSTED_PROXIES' 10.99.0.5/32
+  eq "caddy's moved address" '.services.caddy.networks["private-net"].ipv4_address' 10.99.0.5
+fi
 
 # Production stops at `up` when a required secret is empty, without the
 # value ever reaching a container (x-required in compose.prod.yaml).
