@@ -31,6 +31,31 @@ Answer 55 indicators, then get scores, risk levels, expert advice, a risk plan a
 
 ---
 
+## 👀 Glimpse
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.webp">
+  <img src="docs/screenshots/dashboard-light.webp" width="860" alt="Dashboard: project, high-risk indicator and island counts, a risk level donut and a bar chart of H and VH risks per project">
+</picture>
+</p>
+
+| | |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/projects-dark.webp"><img src="docs/screenshots/projects-light.webp" alt="Project list with progress, latest version and H and VH counts" width="380"></picture><br>Projects list | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/assessment-dark.webp"><img src="docs/screenshots/assessment-light.webp" alt="Assessment form with X, y1, y2 and y3 inputs per indicator, grouped by category" width="380"></picture><br>Assessment questionnaire |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/results-dark.webp"><img src="docs/screenshots/results-light.webp" alt="Results overview with a risk level donut and RL, RImax and RM per category" width="380"></picture><br>Results overview | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/heatmap-dark.webp"><img src="docs/screenshots/heatmap-light.webp" alt="Heat map of the RM score for every indicator, coloured by risk level" width="380"></picture><br>Results heat map |
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mobile-dark.webp">
+  <img src="docs/screenshots/mobile-light.webp" alt="Results page on a phone: step bar, risk level counts and tabs" width="220">
+</picture><br>The same results page on a phone
+</p>
+
+The UI is in Thai; screens follow the system theme. These are real screens on mock data, made by [`readme.spec.ts`](e2e/screenshots/readme.spec.ts): run `pnpm --dir e2e run screenshots:readme` to regenerate them.
+
+---
+
 ## ✨ Features
 
 ### For assessors
