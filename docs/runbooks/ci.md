@@ -150,7 +150,7 @@ Why a skipped check counts as passed:
 
 ### Run e2e by hand
 
-Path filters are narrow. A backend-only or web-only PR skips `e2e` (and `zap`), and it still shows green.
+Path filters are narrow. `e2e` runs only for `e2e/**`, `deploy/compose/**` and `ci-e2e.yml`, so a backend-only or web-only PR skips it, and a backend-only PR also skips `e2e-mock`. `zap` skips too unless the PR touches its own paths (for example `web/src/proxy.ts` or `backend/internal/http/middleware/**`). Skipped checks still show green.
 
 Rule: before you merge a PR that is not docs-only, `e2e` and `e2e-mock` must have run on the head commit. If the PR shows them as skipped, run them yourself.
 
@@ -191,7 +191,6 @@ sequenceDiagram
         Note right of G: tag = full commit SHA
     and
         R->>R: sbom: CycloneDX of Go modules and pnpm lockfile
-    end
     end
     Note over P,G: Staging deploys by SHA and passes
     P->>GH: push tag v1.4.0
@@ -296,4 +295,4 @@ Job time limits: `e2e-mock` 25 min, `e2e` and `zap` 40 min, `govulncheck` 10 min
 
 ### Permissions
 
-All workflows default to read-only `contents`. `release.yml` adds `packages: write`, and only the `github-release` job gets `contents: write`. Actions are pinned by commit SHA.
+All workflows default to read-only `contents`. `release.yml` adds `packages: write`, and only the `github-release` job gets `contents: write`. Most actions are pinned by commit SHA; two in `release.yml` (`actions/checkout@v4` and `actions/download-artifact@v4`) still use a version tag.
