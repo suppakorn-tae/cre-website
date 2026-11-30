@@ -4,8 +4,8 @@ name: ci-e2e
 # pull request needs, so both jobs always report: a skipped job shows as skipped,
 # which a required check counts as success. e2e-mock holds the axe gate (WCAG 2.2
 # AA): a web change that adds a violation fails it. ci-ok lives in another workflow
-# and cannot wait for this one, so Tae adds the check name `e2e-mock` to the
-# required checks of main.
+# and cannot wait for this one, so `e2e`, `e2e-mock` and `zap` are required checks
+# of main by their own names (docs/runbooks/ci.md).
 on:
   pull_request:
   schedule:
@@ -21,7 +21,9 @@ permissions:
 
 jobs:
   # Which jobs a pull request needs. Path filtering is done per job (as in ci.yml),
-  # never with workflow-level `paths:`, so the checks always report.
+  # never with workflow-level `paths:`, so the checks always report. `mock` and
+  # `stack` also cover backend/** and web/**, so a backend-only or web-only pull
+  # request is tested end to end. Only docs-only pull requests skip them.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -36,6 +38,7 @@ jobs:
         with:
           filters: |
             mock:
+              - "backend/**"
               - "web/**"
               - "e2e/**"
               - "contracts/**"
@@ -47,6 +50,9 @@ jobs:
               - "backend/internal/http/middleware/**"
               - ".github/workflows/ci-e2e.yml"
             stack:
+              - "backend/**"
+              - "web/**"
+              - "contracts/**"
               - "e2e/**"
               - "deploy/compose/**"
               - ".github/workflows/ci-e2e.yml"

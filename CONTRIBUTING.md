@@ -1,5 +1,7 @@
 # Contributing
 
+Branch, commit and PR rules. For how the system works see [architecture.md](docs/architecture.md); to add a feature step by step see [the guide](docs/guides/add-a-feature.md); every doc is listed in [docs/README.md](docs/README.md).
+
 ## Branches
 
 - Name: `<type>/IO-<n>-<short-kebab-slug>`, lowercase, at most 50 characters.
@@ -60,28 +62,28 @@ How the pipeline fits together, with diagrams, durations and what to do when a c
 
 Require exactly these six status checks on `main` (the branch protection of `main` lists the same six). Branch protection also requires one approving review (see [Merge rules](#merge-rules)):
 
-| Check | Workflow | What it does |
-| --- | --- | --- |
-| `ci-ok` | `ci.yml` | Always runs. Fails if any area job failed or was cancelled; passes when jobs were skipped by the path filter |
-| `pr-title` | `pr-lint.yml` | Title matches the PR title regex above |
-| `commitlint` | `pr-lint.yml` | commitlint on every commit in the PR |
-| `e2e-mock` | `ci-e2e.yml` | Playwright in mock mode with the axe gate. Runs when `web/**`, `e2e/**`, `contracts/**` or the workflow changed; skipped otherwise, which counts as passed |
-| `e2e` | `ci-e2e.yml` | Playwright against the full compose stack. Runs when `e2e/**`, `deploy/compose/**` or the workflow changed; skipped otherwise, which counts as passed |
-| `zap` | `ci-e2e.yml` | OWASP ZAP passive scans against the full compose stack; fails on a medium or high alert. Runs when `deploy/compose/**` (the compose files and Caddyfiles), `web/src/proxy.ts`, the api middleware, `e2e/zap/**` or the workflow changed; skipped otherwise, which counts as passed |
+| Check        | Workflow      | What it does                                                                                                                                                                                                                                                                       |
+| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci-ok`      | `ci.yml`      | Always runs. Fails if any area job failed or was cancelled; passes when jobs were skipped by the path filter                                                                                                                                                                       |
+| `pr-title`   | `pr-lint.yml` | Title matches the PR title regex above                                                                                                                                                                                                                                             |
+| `commitlint` | `pr-lint.yml` | commitlint on every commit in the PR                                                                                                                                                                                                                                               |
+| `e2e-mock`   | `ci-e2e.yml`  | Playwright in mock mode with the axe gate. Runs when `backend/**`, `web/**`, `e2e/**`, `contracts/**` or the workflow changed; skipped otherwise, which counts as passed                                                                                                           |
+| `e2e`        | `ci-e2e.yml`  | Playwright against the full compose stack. Runs when `backend/**`, `web/**`, `contracts/**`, `e2e/**`, `deploy/compose/**` or the workflow changed; skipped otherwise, which counts as passed                                                                                      |
+| `zap`        | `ci-e2e.yml`  | OWASP ZAP passive scans against the full compose stack; fails on a medium or high alert. Runs when `deploy/compose/**` (the compose files and Caddyfiles), `web/src/proxy.ts`, the api middleware, `e2e/zap/**` or the workflow changed; skipped otherwise, which counts as passed |
 
 The `govulncheck` job in `ci-e2e.yml` is not a required check: it is the nightly scan, and pull requests get the same scan from the required `backend` job. `zap` also runs nightly.
 
-Path filtering is done per job inside `ci.yml` and `ci-e2e.yml` (job `changes`, using `dorny/paths-filter`), never with workflow-level `paths:`, so these six names always report. Do not mark the area jobs as required: when skipped they would stay Pending.
+Path filtering is done per job inside `ci.yml` and `ci-e2e.yml` (job `changes`, using `dorny/paths-filter`), never with workflow-level `paths:`, so these six names always report. Do not list the area jobs as required: `ci-ok` already covers them, so a new area job needs no change to branch protection. A job skipped by its filter reports as skipped, which counts as passed.
 
 Area jobs behind `ci-ok`:
 
-| Job | Runs when | What it does |
-| --- | --- | --- |
-| `backend` | `backend/**`, `contracts/**`, `Makefile` | gofumpt, golangci-lint, `go test ./...` with Postgres and Valkey |
-| `web` | `web/**`, `contracts/**`, `Makefile`, root package files, `.nvmrc` | ESLint, Prettier, typecheck, Vitest, build |
-| `contracts` | `contracts/**` | Spectral lint of the OpenAPI files |
-| `codegen` | any backend or web trigger | `make gen`, then fails if `git status --porcelain` is not empty (stale or untracked generated code) |
-| `deploy` | `deploy/**` | shellcheck on every `deploy/**/*.sh`, then the deploy shell tests (preflight, deploy, init-env, Caddyfile headers, compose networks) |
+| Job         | Runs when                                                          | What it does                                                                                                                         |
+| ----------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `backend`   | `backend/**`, `contracts/**`, `Makefile`                           | gofumpt, golangci-lint, `go test ./...` with Postgres and Valkey                                                                     |
+| `web`       | `web/**`, `contracts/**`, `Makefile`, root package files, `.nvmrc` | ESLint, Prettier, typecheck, Vitest, build                                                                                           |
+| `contracts` | `contracts/**`                                                     | Spectral lint of the OpenAPI files                                                                                                   |
+| `codegen`   | any backend or web trigger                                         | `make gen`, then fails if `git status --porcelain` is not empty (stale or untracked generated code)                                  |
+| `deploy`    | `deploy/**`                                                        | shellcheck on every `deploy/**/*.sh`, then the deploy shell tests (preflight, deploy, init-env, Caddyfile headers, compose networks) |
 
 How to run `e2e` by hand when the path filter skipped it: [CI runbook](docs/runbooks/ci.md#run-e2e-by-hand).
 

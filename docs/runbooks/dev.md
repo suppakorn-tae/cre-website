@@ -31,7 +31,7 @@ flowchart TD
 | [E. Load test](#e-load-test)                     | Performance                 | Yes              | No           |
 
 Ways A, C, D1 and E publish ports 80 and 443. Run one of them at a time.
-Other tasks: [Local admin account](#local-admin-account), [Before you push](#before-you-push), [Reset the database](#reset-the-database).
+Other tasks: [Local admin account](#local-admin-account), [Make targets](#make-targets), [Before you push](#before-you-push), [Reset the database](#reset-the-database).
 
 ## First-time setup
 
@@ -421,6 +421,21 @@ Needs: Docker only, ports 80 and 443 free. [`loadtest/run.sh`](../../loadtest/ru
    ```
 
    Check: it exits 0.
+
+## Make targets
+
+Run them from the repo root.
+
+| Command                               | What it does                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------ |
+| `make up` / `make down`               | Start or stop the stack                                                              |
+| `make gen`                            | Regenerate the OpenAPI bundle, Go server, sqlc code, TypeScript types and MSW worker |
+| `make lint`                           | Spectral, golangci-lint, ESLint and the i18n check                                   |
+| `make test`                           | Backend and web tests (testcontainers, so Docker must be running)                    |
+| `make test-backend` / `make test-web` | One side only                                                                        |
+| `make build`                          | Build backend and web                                                                |
+
+End-to-end tests (Playwright) and the load test (k6) are ways [D](#d-end-to-end-tests) and [E](#e-load-test). CI runs e2e nightly and on every pull request that changes `backend/`, `web/`, `contracts/` or `e2e/` ([CI runbook](ci.md#ci-e2eyml)). The latest load test numbers are in [`loadtest/RESULTS.md`](../../loadtest/RESULTS.md).
 
 ## Before you push
 

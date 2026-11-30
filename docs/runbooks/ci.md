@@ -102,14 +102,14 @@ Runs on every pull request, every night at 20:00 UTC (03:00 Bangkok), and on dem
 | Job           | Runs when                                                                                                                | What it runs                                                                                        | Time    |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------- |
 | `changes`     | Always on a PR                                                                                                           | Path filter: `mock`, `stack`, `zap`                                                                 | 6 s     |
-| `e2e-mock`    | Nightly, on demand, or a PR touching `web/**`, `e2e/**`, `contracts/**`, `ci-e2e.yml`                                    | e2e typecheck, then Playwright in mock mode, with the axe gate (every page at 375 and 1280 px)      | 15 min  |
-| `e2e`         | Nightly, on demand, or a PR touching `e2e/**`, `deploy/compose/**`, `ci-e2e.yml`                                         | Starts the compose stack, runs Playwright against the real api                                      | 4.5 min |
+| `e2e-mock`    | Nightly, on demand, or a PR touching `backend/**`, `web/**`, `e2e/**`, `contracts/**`, `ci-e2e.yml`                      | e2e typecheck, then Playwright in mock mode, with the axe gate (every page at 375 and 1280 px)      | 15 min  |
+| `e2e`         | Nightly, on demand, or a PR touching `backend/**`, `web/**`, `contracts/**`, `e2e/**`, `deploy/compose/**`, `ci-e2e.yml` | Starts the compose stack, runs Playwright against the real api                                      | 4.5 min |
 | `zap`         | Nightly, on demand, or a PR touching `e2e/zap/**`, `deploy/compose/**`, `web/src/proxy.ts`, api middleware, `ci-e2e.yml` | OWASP ZAP baseline (public and signed-in pages) and api scan. Passive only. Fails on medium or high | 8 min   |
 | `govulncheck` | Nightly and on demand only                                                                                               | `govulncheck ./...`. PRs get the same scan inside `backend` in ci.yml                               | 30 s    |
 
 A new push cancels the older run of the same ref. The axe gate in `e2e-mock` fails the job on any new WCAG 2.2 AA violation.
 
-A change to `web/**` alone runs `e2e-mock` but not `e2e`. That is why the [e2e rule](#run-e2e-by-hand) exists.
+Only a docs-only PR (or one that touches nothing in these lists, such as `loadtest/**`) skips `e2e` and `e2e-mock`. A backend-only or web-only PR runs both. `zap` still has narrow paths, so it can skip on a code PR: see [Run e2e by hand](#run-e2e-by-hand).
 
 ### pr-lint.yml
 
@@ -150,7 +150,7 @@ Why a skipped check counts as passed:
 
 ### Run e2e by hand
 
-Path filters are narrow. `e2e` runs only for `e2e/**`, `deploy/compose/**` and `ci-e2e.yml`, so a backend-only or web-only PR skips it, and a backend-only PR also skips `e2e-mock`. `zap` skips too unless the PR touches its own paths (for example `web/src/proxy.ts` or `backend/internal/http/middleware/**`). Skipped checks still show green.
+`e2e` and `e2e-mock` run for any change to `backend/**`, `web/**`, `contracts/**` and `e2e/**`, so most code PRs run them by themselves. They skip for a PR that touches none of those, such as one that only changes `deploy/backup/**`, `loadtest/**` or the root files. `zap` has narrow paths (`e2e/zap/**`, `deploy/compose/**`, `web/src/proxy.ts`, `backend/internal/http/middleware/**`), so it skips on most code PRs. Skipped checks still show green.
 
 Rule: before you merge a PR that is not docs-only, `e2e` and `e2e-mock` must have run on the head commit. If the PR shows them as skipped, run them yourself.
 
@@ -278,7 +278,7 @@ Measured on 30 Nov 2026, GitHub-hosted `ubuntu-latest`, from `gh run view --json
 | `release` `sbom`         | 26-35    | same                                  |
 | `specs-pdf` `build`      | 60       | a PR run                              |
 
-A PR that touches code is ready in about 5 minutes for `ci` and about 15 minutes when `e2e-mock` runs.
+A PR that touches `backend/**` or `web/**` is ready in about 15 to 17 minutes: `ci` takes about 5 minutes, and `e2e-mock` (the slowest, about 15 minutes) and `e2e` run in parallel with it. A docs-only PR is ready in seconds.
 
 ### Artifacts and limits
 
@@ -295,4 +295,4 @@ Job time limits: `e2e-mock` 25 min, `e2e` and `zap` 40 min, `govulncheck` 10 min
 
 ### Permissions
 
-All workflows default to read-only `contents`. `release.yml` adds `packages: write`, and only the `github-release` job gets `contents: write`. Most actions are pinned by commit SHA; two in `release.yml` (`actions/checkout@v4` and `actions/download-artifact@v4`) still use a version tag.
+All workflows default to read-only `contents`. `release.yml` adds `packages: write`, and only the `github-release` job gets `contents: write`. Every action is pinned by full commit SHA, with the version in a comment (for example `actions/checkout@11d5960… # v4.4.0`). Dependabot security PRs update the pins.
