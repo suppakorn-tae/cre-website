@@ -1,0 +1,25 @@
+# IPv6 for the public network (IO-287). Optional: deploy.sh adds this file when
+# PUBLIC_NET_IPV6=true in the env file. By hand:
+#   docker compose -f compose.yaml -f compose.ipv6.yaml ...
+#
+# Caddy is the only service on public-net and the only one that publishes
+# ports. When public-net has no IPv6, Docker turns an IPv6 visitor into an IPv4
+# connection from the network's gateway (docker-proxy), so the sign-in list and
+# the audit log would show that gateway instead of the visitor. With IPv6 here,
+# the daemon settings "ip6tables": true and "userland-proxy": false let Caddy
+# see the real address. Without those settings the gateway shows again, so do
+# not publish an AAAA record before both are set. See docs/runbooks/deploy.md,
+# Enable IPv6.
+#
+# Not in compose.yaml on purpose: on a host whose kernel has IPv6 off, Docker
+# can refuse to create a network with IPv6 on, and nothing there needs it.
+#
+# The subnet is a ULA (fd00::/8, private) and is not routed. private-net has
+# IPv4 only, so the two cannot overlap. Docker adds the IPv4 subnet by itself.
+# Change PUBLIC_NET_SUBNET6 only if the host already uses this prefix.
+networks:
+  public-net:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: ${PUBLIC_NET_SUBNET6:-fd00:c4e:1::/64}

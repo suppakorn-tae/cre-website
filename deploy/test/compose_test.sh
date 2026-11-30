@@ -258,6 +258,40 @@ if [ -s "$work/moved.json" ]; then
   eq "caddy's moved address" '.services.caddy.networks["private-net"].ipv4_address' 10.99.0.5
 fi
 
+# IPv6 on public-net is opt-in (compose.ipv6.yaml, IO-287). Without the overlay
+# public-net is exactly as before, so a host without IPv6 never meets it. With
+# it, only public-net (the network Caddy publishes on) gets IPv6, on a ULA
+# subnet that cannot overlap private-net's IPv4 one, and the subnet can move.
+check_public_v6() {
+  stack=$1
+  eq "public-net has IPv6 off by default" '.networks["public-net"].enable_ipv6 // false' false
+  eq "public-net has no fixed subnet by default" '.networks["public-net"].ipam.config // [] | length' 0
+}
+for n in prod dev; do
+  [ -s "$work/$n.json" ] && check_public_v6 "$n"
+done
+render prod-ipv6 backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml compose.ipv6.yaml
+if [ -s "$work/prod-ipv6.json" ]; then
+  stack=prod-ipv6
+  check_stack prod-ipv6 api,backup
+  check_client_ip prod-ipv6
+  eq "public-net has IPv6 on" '.networks["public-net"].enable_ipv6' true
+  eq "public-net has one ULA subnet" '.networks["public-net"].ipam.config | map(.subnet) | join(",")' "fd00:c4e:1::/64"
+  eq "only public-net has IPv6" \
+    '[.networks | to_entries[] | select(.value.enable_ipv6 == true) | .key] | join(",")' public-net
+  eq "private-net is still internal and IPv4 only" \
+    '.networks["private-net"] | "\(.internal) \(.enable_ipv6 // false)"' "true false"
+  eq "private-net has no IPv6 subnet, so the two cannot overlap" \
+    '[.networks["private-net"].ipam.config[].subnet | select(contains(":"))] | length' 0
+fi
+printf 'PUBLIC_NET_SUBNET6=fd00:abcd:2::/64\n' >"$work/v6moved.env"
+cat "$prod_env" "$work/v6moved.env" >"$work/v6moved-full.env"
+render v6moved backup "$work/v6moved-full.env" compose.yaml compose.backup.yaml compose.prod.yaml compose.ipv6.yaml
+if [ -s "$work/v6moved.json" ]; then
+  stack=v6moved
+  eq "the IPv6 subnet follows PUBLIC_NET_SUBNET6" '.networks["public-net"].ipam.config[0].subnet' "fd00:abcd:2::/64"
+fi
+
 # Production stops at `up` when a required secret is empty, without the
 # value ever reaching a container (x-required in compose.prod.yaml).
 # x-required is in compose.yaml (APP_DB_PASSWORD) and compose.prod.yaml (the
