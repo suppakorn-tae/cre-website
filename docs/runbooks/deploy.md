@@ -533,7 +533,7 @@ starts on a new line. `--dry-run` shows the same report and changes nothing.
 
 The `.env.prod.bak.*` copies hold every secret. After a good pull,
 `upgrade.sh` keeps the newest 5 and deletes the older ones
-(`UPGRADE_KEEP_BACKUPS` changes the number). Delete the rest by hand once the
+(`UPGRADE_KEEP_BACKUPS`, a whole number from 1, changes it; anything else means 5). Delete the rest by hand once the
 upgrade is verified and the team secret store is up to date.
 
 ### What upgrade.sh does, by hand

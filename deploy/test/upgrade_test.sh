@@ -34,7 +34,13 @@ mkdir "$work/bin"
 cat >"$work/bin/git" <<EOF
 #!/bin/sh
 echo "git \$*" >>"\$CALLS"
-exec "$realgit" "\$@"
+"$realgit" "\$@"
+rc=\$?
+# The SSH session drops right after the checkout of the new tag.
+case " \$* " in
+  *" checkout --quiet \${STUB_HUP_ON_CHECKOUT:-@none@} "*) kill -HUP "\$PPID" ;;
+esac
+exit \$rc
 EOF
 cat >"$work/bin/curl" <<'EOF'
 #!/bin/sh
@@ -276,6 +282,7 @@ check "pull failed: .env.prod restored" [ "$(sum)" = "$before" ]
 check "pull failed: back on the branch" [ "$("$realgit" -C "$srv" symbolic-ref -q --short HEAD)" = prod ]
 ds ps
 check "pull failed: deploy.sh still works with the old pin" all '[ "$code" = 0 ]' '! said "run deploy.sh pull first"'
+state_before=$(cksum <"$srv/.env.upgrade")
 up STUB_TERM_ON_PULL=1 -- v0.2.0
 check "TERM in pull: exit 130" all '[ "$code" = 130 ]' 'said "interrupted"'
 check "TERM in pull: .env.digests restored" cmp -s "$srv/.env.digests" "$work/digests.before"
@@ -283,6 +290,19 @@ check "TERM in pull: .env.prod restored" [ "$(sum)" = "$before" ]
 check "TERM in pull: checkout restored" [ "$(cur_head)" = "$(commit_of v0.1.2)" ]
 check "TERM in pull: no up" all '! logged "^compose up"'
 check "TERM in pull: no backup copy left" [ -z "$(find "$srv" -maxdepth 1 -name '.env.prod.bak.*' -newer "$work/digests.before")" ]
+check "TERM in pull: .env.upgrade untouched" [ "$(cksum <"$srv/.env.upgrade")" = "$state_before" ]
+# A hang-up makes every write to the terminal fail: stderr is /dev/full here.
+# The restore must still run, before any message.
+: >"$work/calls.log"
+out=$(cd "$srv" && env -i PATH="$work/bin:$PATH" HOME="$work" CALLS="$work/calls.log" \
+  UPGRADE_POLL=0 STUB_HUP_ON_CHECKOUT="$(commit_of v0.2.0)" sh deploy/upgrade.sh v0.2.0 2>/dev/full)
+code=$?
+check "HUP with a dead terminal: exit 130" [ "$code" = 130 ]
+check "HUP with a dead terminal: the signal came after the checkout" logged "checkout --quiet $(commit_of v0.2.0)"
+check "HUP with a dead terminal: .env.prod restored" [ "$(sum)" = "$before" ]
+check "HUP with a dead terminal: .env.digests restored" cmp -s "$srv/.env.digests" "$work/digests.before"
+check "HUP with a dead terminal: back on the branch" [ "$("$realgit" -C "$srv" symbolic-ref -q --short HEAD)" = prod ]
+check "HUP with a dead terminal: .env.upgrade untouched" [ "$(cksum <"$srv/.env.upgrade")" = "$state_before" ]
 # A run killed hard (no trap) leaves IMAGE_TAG at the new version while the
 # old one runs. The next run takes the running version from .env.digests.log.
 sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=v0.2.0/' "$envf"
@@ -315,7 +335,7 @@ check "rollback across a migration: restore hint" said "restore.md"
 check "rollback across a migration: nothing changed" [ "$(cur_head)" = "$(commit_of v0.2.0)" ]
 up -- --dry-run --rollback --force
 check "rollback dry run: target" all '[ "$code" = 0 ]' 'said "rolling back from v0.2.0 to v0.1.2"'
-up -- --rollback --force
+up UPGRADE_KEEP_BACKUPS=0 -- --rollback --force
 check "rollback: exit 0" [ "$code" = 0 ]
 check "rollback: recorded target" said "rolling back from v0.2.0 to v0.1.2"
 check "rollback: IMAGE_TAG" grep -qx "IMAGE_TAG=v0.1.2" "$envf"
@@ -323,6 +343,7 @@ check "rollback: checkout" [ "$(cur_head)" = "$(commit_of v0.1.2)" ]
 check "rollback: newer keys reported, kept" all 'said "no longer used.*NEW_REQUIRED"' 'grep -q "^NEW_REQUIRED=filled" "$envf"'
 check "rollback: state now points forward" grep -qx "UPGRADE_PREVIOUS=v0.2.0" "$srv/.env.upgrade"
 check "old .env.prod.bak copies pruned to 5" [ "$(find "$srv" -maxdepth 1 -name ".env.prod.bak.*" | wc -l)" -le 5 ]
+check "UPGRADE_KEEP_BACKUPS=0 falls back to 5, never deletes all" [ "$(find "$srv" -maxdepth 1 -name ".env.prod.bak.*" | wc -l)" -ge 1 ]
 
 # 10. deploy.sh without ENV_FILE: on a server with only .env.prod it uses it
 # with compose.prod.yaml; with ./.env (dev, CI) nothing changes.

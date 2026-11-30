@@ -169,6 +169,7 @@ fill_value() {
 }
 
 keep_backups=${UPGRADE_KEEP_BACKUPS:-5}
+case "$keep_backups" in '' | *[!0-9]* | 0*) keep_backups=5 ;; esac
 
 # Keep the newest few .env.prod.bak.* (they hold secrets); the names sort by time.
 prune_backups() {
@@ -181,8 +182,10 @@ prune_backups() {
 backed_up=
 backup_env() {
   [ -z "$backed_up" ] || return 0
-  backed_up=$env_file.bak.$(date -u +%Y%m%d%H%M%S).$$
-  cp -p "$env_file" "$backed_up"
+  b=$env_file.bak.$(date -u +%Y%m%d%H%M%S).$$
+  cp -p "$env_file" "$b" || die "cannot back up $env_file to $b"
+  # Set only once the copy exists, so undo never restores from a missing file.
+  backed_up=$b
   say "backed up $(basename "$env_file") to $backed_up"
 }
 
@@ -530,19 +533,38 @@ EOF
     had_digests=1
   fi
   undone=0
+  # Restore first and print last: after an SSH hang-up every write to the
+  # terminal fails, so no print may stop the restore (set +e, || true).
   undo() {
     [ "$undone" = 0 ] || return 0
     undone=1
-    if [ -n "$backed_up" ]; then
-      cat "$backed_up" >"$env_file"
-      rm -f "$backed_up"
+    set +e
+    restored=1
+    if [ -n "$backed_up" ] && [ -s "$backed_up" ]; then
+      if cat "$backed_up" >"$env_file"; then rm -f "$backed_up"; else restored=0; fi
+    elif [ -n "$backed_up" ]; then
+      restored=0
     fi
-    if [ "$had_digests" = 1 ]; then cat "$digests_saved" >"$digest_file"; else rm -f "$digest_file"; fi
-    git -C "$root" checkout --quiet "$old_ref" 2>/dev/null || true
-    say "put back $(basename "$env_file"), $(basename "$digest_file") and the checkout ($old_ref);" \
-      "${from:-the old version} keeps running" >&2
+    if [ "$had_digests" = 1 ]; then
+      cat "$digests_saved" >"$digest_file" || restored=0
+    else
+      rm -f "$digest_file"
+    fi
+    git -C "$root" checkout --quiet "$old_ref" 2>/dev/null
+    git_ok=$?
+    if [ "$restored" = 1 ]; then
+      say "put back $(basename "$env_file") and $(basename "$digest_file");" \
+        "${from:-the old version} keeps running" >&2 || true
+    else
+      say "could not put back $env_file from $backed_up; copy it back by hand" >&2 || true
+    fi
+    if [ "$git_ok" = 0 ]; then
+      say "checked out $old_ref again" >&2 || true
+    else
+      say "could not check out $old_ref again; run: git -C $root checkout $old_ref" >&2 || true
+    fi
   }
-  trap 'trap - HUP INT TERM; echo >&2; say "interrupted" >&2; undo; exit 130' HUP INT TERM
+  trap 'set +e; trap - HUP INT TERM; undo; say "interrupted" >&2 || true; exit 130' HUP INT TERM
 
   backup_env
   if [ -n "$opt" ]; then
@@ -570,6 +592,10 @@ EOF
     undo
     die "pull failed. Missing images: wait for the release build (gh run list --workflow release.yml). Denied: docker login ghcr.io."
   }
+
+  # From here containers change: no more undo, only the rollback hint. The
+  # state is written after that point, so an undone run never changes it.
+  trap - HUP INT TERM
   if [ "$from" != "$to" ]; then
     {
       echo "# Written by deploy/upgrade.sh. Do not edit."
@@ -578,9 +604,6 @@ EOF
       echo "UPGRADE_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     } >"$state_file"
   fi
-
-  # From here containers change: no more undo, only the rollback hint.
-  trap - HUP INT TERM
   prune_backups
 
   step "Start"
