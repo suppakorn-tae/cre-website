@@ -82,6 +82,8 @@ fi
 request_id="grant-admin.sh $(hostname 2>/dev/null || echo host) $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # One transaction: lock the account, set the role, write the audit row.
+# If the account changed after the first check, the INSERT returns no row,
+# \gset fails, ON_ERROR_STOP rolls back and psql exits non-zero.
 # The values reach psql as variables (:'email'), never pasted into the SQL.
 sql="\\set ON_ERROR_STOP on
 BEGIN;
@@ -103,7 +105,8 @@ WITH t AS (
 INSERT INTO audit_log (admin_id, action, target_type, target_id, old_value, new_value, request_id)
 SELECT id, 'user_role_change', 'account', id::text,
        jsonb_build_object('role', old_role), jsonb_build_object('role', 'admin'), :'reqid'
-FROM u;
+FROM u
+RETURNING 'ok' AS state \\gset
 \\endif
 COMMIT;
 \\echo RESULT :state
