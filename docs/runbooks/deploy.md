@@ -52,6 +52,17 @@ Goal: a server that can run its first deploy. Do it once.
 Needs: a Linux host, a domain, and accounts at Brevo and Google Cloud.
 Run commands on the server, from the repository root, unless a step says otherwise.
 
+**Walkthrough:** [`deploy/install.sh`](../../deploy/install.sh) goes through the steps below in order. It checks each one, skips what is already done, and asks before every change and before anything runs as root. If Docker is missing, it offers Docker's official convenience script (`get.docker.com`), lets you read it first, and then adds the deploy user to the `docker` group. It asks whether backups are on (production) or off (staging may run without them). Steps only a person can do (Brevo, Google, the secret store, the first admin, the checklist) are remembered in `.env.install`. Stop at any point and run it again to go on.
+
+```sh
+deploy/install.sh                  # the walkthrough
+deploy/install.sh --manual         # print every step and its commands; run nothing
+deploy/install.sh --list           # which steps are done
+deploy/install.sh --step env       # run one step
+```
+
+`--domain`, `--backup on|off` and `--version` answer those questions up front. Doing it by hand works just as well: follow the steps below.
+
 1. Prepare the host: Docker Engine 28 or newer with Compose 2.32 or newer, a deploy user in the `docker` group, a clone of this repository, and ports 80 and 443 open to the internet (nothing else is published).
 
    ```sh
@@ -110,7 +121,7 @@ Run commands on the server, from the repository root, unless a step says otherwi
 
    Check: a teammate can find each secret in the store ([which ones](deploy-reference.md#where-secrets-live)).
 
-9. Set up backups. Set `BACKUP_ENABLED=true` and the `BACKUP_*` values in `.env.prod`, with a bucket at a different provider or region. Staging without backup: `BACKUP_ENABLED=false`. Details and restore steps: [restore.md](restore.md).
+9. Set up backups. Set `BACKUP_ENABLED=true` and the `BACKUP_*` values in `.env.prod`, with two buckets at a different provider or region: `BACKUP_S3_BUCKET` and an object-lock `BACKUP_LOCK_S3_BUCKET`. Staging without backup: `BACKUP_ENABLED=false`, with the `BACKUP_*` values left empty, not deleted, so `upgrade.sh` still finds the keys (`install.sh --backup off` writes it that way). Details and restore steps: [restore.md](restore.md).
 
    ```sh
    deploy/init-env.sh --check

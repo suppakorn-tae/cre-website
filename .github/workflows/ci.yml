@@ -217,6 +217,7 @@ jobs:
           sh deploy/test/keys_test.sh
           sh deploy/test/gotenberg_start_test.sh
           sh deploy/test/upgrade_test.sh
+          sh deploy/test/install_test.sh
           sh deploy/test/logs_test.sh
           sh deploy/test/check_docker_test.sh
           sh deploy/test/grant_admin_test.sh
