@@ -1,0 +1,35 @@
+# Cloudflare proxy mode (IO-245). Optional: deploy.sh adds this file when
+# EDGE_PROXY=cloudflare in the env file (default none). Use it on top of
+# compose.prod.yaml. By hand:
+#   docker compose -f compose.yaml -f compose.backup.yaml -f compose.prod.yaml \
+#     -f compose.cloudflare.yaml ...
+#
+# The site sits behind the Cloudflare proxy (orange cloud, SSL mode "Full
+# (strict)"). Caddy then serves a Cloudflare Origin CA certificate, not a
+# Let's Encrypt one, accepts only connections that carry Cloudflare's
+# origin-pull client certificate (Authenticated Origin Pulls), and takes the
+# visitor's address from CF-Connecting-IP, believed only from Cloudflare's
+# published ranges. Everything else, the api's TRUSTED_PROXIES included, is as
+# without it. Steps: docs/runbooks/deploy-reference.md#dns-and-tls.
+#
+# The certificate and key are made by hand in the Cloudflare dashboard and are
+# files on the host, never in git: origin.pem and origin.key in
+# CLOUDFLARE_ORIGIN_DIR (default: .cloudflare/ at the repository root, ignored
+# by git; a relative path is relative to deploy/compose). Mode 600 for the key.
+# Caddy runs as root in its image, so it can read them. They stay out of the
+# image, the volumes and the environment. The folder must exist: compose
+# refuses to start Caddy instead of creating an empty one.
+services:
+  caddy:
+    volumes:
+      # Same target as compose.prod.yaml: this one replaces it.
+      - ./Caddyfile.cloudflare:/etc/caddy/Caddyfile:ro
+      - ./cloudflare-ips.caddy:/etc/caddy/cloudflare-ips.caddy:ro
+      # Cloudflare's public CA for the origin-pull client certificate.
+      - ./cloudflare-origin-pull-ca.pem:/etc/caddy/cloudflare-origin-pull-ca.pem:ro
+      - type: bind
+        source: ${CLOUDFLARE_ORIGIN_DIR:-../../.cloudflare}
+        target: /run/cloudflare
+        read_only: true
+        bind:
+          create_host_path: false

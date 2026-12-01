@@ -302,6 +302,73 @@ if [ -s "$work/v6moved.json" ]; then
   eq "the IPv6 subnet follows PUBLIC_NET_SUBNET6" '.networks["public-net"].ipam.config[0].subnet' "fd00:abcd:2::/64"
 fi
 
+# The Cloudflare proxy mode is opt-in (compose.cloudflare.yaml, IO-245). It
+# changes Caddy's mounts and nothing else: without it Caddy has only the
+# production Caddyfile and no list of trusted proxies; with it Caddy has the
+# cloudflare Caddyfile, the ranges, the origin-pull CA and the folder with the
+# Origin CA certificate and key (read-only, never created by compose), and
+# every other service, network and setting renders the same.
+caddy_mounts() { # the target=source-name of each Caddy mount, sorted
+  printf '[.services.caddy.volumes[] | "\\(.target)=\\(.source | split("/") | last)"] | sort | join(",")'
+}
+caddy_src() { # the host path mounted at <target>
+  printf '.services.caddy.volumes[] | select(.target == "%s") | .source' "$1"
+}
+for n in prod prod-nobackup; do
+  [ -s "$work/$n.json" ] || continue
+  stack=$n
+  eq "caddy has no cloudflare mount" "$(caddy_mounts)" \
+    "/data=caddy-data,/etc/caddy/Caddyfile=Caddyfile.prod,/run/cre=keys"
+  if grep -q '^[[:space:]]*trusted_proxies' "$(jq -r "$(caddy_src /etc/caddy/Caddyfile)" "$work/$n.json")"; then
+    fail "$n: the production Caddyfile has a trusted_proxies list"
+  else
+    ok "$n: no trusted_proxies list without the cloudflare mode"
+  fi
+done
+render prod-cloudflare backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml compose.cloudflare.yaml
+if [ -s "$work/prod-cloudflare.json" ]; then
+  stack=prod-cloudflare
+  check_stack prod-cloudflare api,backup && check_secrets prod-cloudflare 1 && check_logs prod-cloudflare &&
+    check_client_ip prod-cloudflare
+  eq "caddy mounts the cloudflare files" "$(caddy_mounts)" \
+    "/data=caddy-data,/etc/caddy/Caddyfile=Caddyfile.cloudflare,/etc/caddy/cloudflare-ips.caddy=cloudflare-ips.caddy,/etc/caddy/cloudflare-origin-pull-ca.pem=cloudflare-origin-pull-ca.pem,/run/cloudflare=.cloudflare,/run/cre=keys"
+  eq "the Origin CA folder is read-only and never created by compose" \
+    '.services.caddy.volumes[] | select(.target == "/run/cloudflare") | "\(.read_only) \(.bind.create_host_path)"' "true false"
+  eq "every cloudflare mount except the folder is read-only" \
+    '[.services.caddy.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] | join(",")' ""
+  eq "caddy's environment is unchanged and holds no certificate or key" \
+    '.services.caddy.environment | keys | join(",")' ACME_EMAIL,SITE_ADDRESS
+  eq "no service has a Cloudflare setting in its environment" \
+    '[.services | to_entries[] | .value.environment // {} | keys[] | select(test("CLOUDFLARE|EDGE_PROXY"))] | length' 0
+  eq "api still trusts only caddy's address" '.services.api.environment.TRUSTED_PROXIES' 172.30.0.2/32
+  eq "only caddy publishes ports" \
+    '[.services | to_entries[] | select(.value.ports != null) | .key] | join(",")' caddy
+  eq "caddy still publishes 80 and 443 only" \
+    '[.services.caddy.ports[] | .target] | sort | join(",")' 80,443
+  if grep -q '^trusted_proxies static' "$(jq -r "$(caddy_src /etc/caddy/cloudflare-ips.caddy)" "$work/prod-cloudflare.json")"; then
+    ok "the cloudflare ranges are mounted"
+  else
+    fail "the mounted ranges file has no trusted_proxies list"
+  fi
+  # Nothing but Caddy's mounts differs from the same stack without the mode.
+  if [ -s "$work/prod.json" ]; then
+    jq -S 'del(.services.caddy.volumes)' "$work/prod.json" >"$work/prod.rest"
+    jq -S 'del(.services.caddy.volumes)' "$work/prod-cloudflare.json" >"$work/cf.rest"
+    if cmp -s "$work/prod.rest" "$work/cf.rest"; then
+      ok "prod-cloudflare: everything except Caddy's mounts renders as without it"
+    else
+      fail "prod-cloudflare differs from prod beyond Caddy's mounts: $(diff "$work/prod.rest" "$work/cf.rest" | head -n 6)"
+    fi
+  fi
+fi
+printf 'CLOUDFLARE_ORIGIN_DIR=/srv/cre-origin\n' >"$work/cfdir.env"
+cat "$prod_env" "$work/cfdir.env" >"$work/cfdir-full.env"
+render cfdir backup "$work/cfdir-full.env" compose.yaml compose.backup.yaml compose.prod.yaml compose.cloudflare.yaml
+if [ -s "$work/cfdir.json" ]; then
+  stack=cfdir
+  eq "CLOUDFLARE_ORIGIN_DIR moves the folder" "$(caddy_src /run/cloudflare)" /srv/cre-origin
+fi
+
 # Production stops at `up` when a required secret is empty, without the
 # value ever reaching a container (x-required in compose.prod.yaml).
 # x-required is in compose.yaml (APP_DB_PASSWORD) and compose.prod.yaml (the
