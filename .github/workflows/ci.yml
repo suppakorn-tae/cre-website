@@ -221,6 +221,8 @@ jobs:
           sh deploy/test/logs_test.sh
           sh deploy/test/check_docker_test.sh
           sh deploy/test/grant_admin_test.sh
+          sh deploy/test/cloudflare_ips_test.sh
+          sh deploy/test/cloudflare_edge_test.sh
 
   # The single check to require for the areas above. It always runs, fails if any
   # needed job failed or was cancelled, and passes when jobs were skipped by the

@@ -62,7 +62,9 @@ deploy/install.sh --list           # which steps are done
 deploy/install.sh --step env       # run one step
 ```
 
-`--domain`, `--backup on|off` and `--version` answer those questions up front. Doing it by hand works just as well: follow the steps below.
+It also asks whether the site is behind the Cloudflare proxy (orange cloud); if so it writes `EDGE_PROXY=cloudflare`, tells you where the Origin CA files go and what to turn on in Cloudflare, and does not warn that the domain points elsewhere.
+
+`--domain`, `--backup on|off`, `--edge none|cloudflare` and `--version` answer those questions up front. Doing it by hand works just as well: follow the steps below.
 
 1. Prepare the host: Docker Engine 28 or newer with Compose 2.32 or newer, a deploy user in the `docker` group, a clone of this repository, and ports 80 and 443 open to the internet (nothing else is published).
 
@@ -90,13 +92,21 @@ deploy/install.sh --step env       # run one step
 
    Check: it prints `Login Succeeded`.
 
-4. Point the domain at the server: an `A` record for `conriskexpert.com`. Add no `AAAA` record yet: IPv6 visitors would show Docker's gateway address until you [enable IPv6](#enable-ipv6-optional). Caddy gets its Let's Encrypt certificate on first start ([details](deploy-reference.md#dns-and-tls)).
+4. Point the domain at the server and choose how visitors reach it ([details](deploy-reference.md#dns-and-tls)).
 
-   ```sh
-   dig +short conriskexpert.com
-   ```
+   - **Without the Cloudflare proxy** (`EDGE_PROXY=none`, the default; any DNS provider, or Cloudflare with the grey cloud): an `A` record for `conriskexpert.com`. Add no `AAAA` record yet: IPv6 visitors would show Docker's gateway address until you [enable IPv6](#enable-ipv6-optional). Caddy gets its Let's Encrypt certificate on first start.
 
-   Check: it prints the server address.
+     ```sh
+     dig +short conriskexpert.com
+     ```
+
+     Check: it prints the server address.
+
+   - **Behind the Cloudflare proxy** (`EDGE_PROXY=cloudflare`, orange cloud): the same `A` record, proxied. The name then resolves to Cloudflare, not to this server, so `dig` shows Cloudflare addresses. Do the dashboard steps in [Mode cloudflare](deploy-reference.md#mode-cloudflare) (SSL mode Full (strict), an Origin CA certificate, Authenticated Origin Pulls) and put `origin.pem` and `origin.key` in `.cloudflare/` before step 7's check. There is no Let's Encrypt in this mode.
+
+     Check: `dig +short conriskexpert.com` prints Cloudflare addresses, and the Origin CA files are in `.cloudflare/`.
+
+   To change the mode later, follow [Switch modes](deploy-reference.md#switch-modes): the order matters.
 
 5. Set up Brevo for OTP e-mail: verify the sending domain, publish SPF, DKIM, DMARC and `brevo-code` records, and create an SMTP key. Follow [Brevo](deploy-reference.md#brevo-otp-e-mail).
 
@@ -112,7 +122,7 @@ deploy/install.sh --step env       # run one step
    deploy/init-env.sh --domain conriskexpert.com
    ```
 
-   Answer the prompts: the ACME e-mail, the registry and the image tag, then `SMTP_USER` and `SMTP_PASSWORD` (step 5) and `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (step 6). Fill the backup values now or in step 9.
+   Behind the Cloudflare proxy add `--edge-proxy cloudflare`, which writes `EDGE_PROXY=cloudflare`; `deploy/init-env.sh --check` then also looks at the Origin CA files (they must exist, match and cover the domain). Answer the prompts: the ACME e-mail (asked in both modes, only used without the proxy), the registry and the image tag, then `SMTP_USER` and `SMTP_PASSWORD` (step 5) and `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (step 6). Fill the backup values now or in step 9.
 
    A value must be plain (letters, digits and `. _ ~ : / @ % + , = ? -`); the script refuses others, and `--check` flags them in an existing file ([why](deploy-reference.md#value-rules)).
 
@@ -435,6 +445,19 @@ Find the message, read the cause, apply the fix. Service logs: `deploy/backup/de
 | `CADDY_PRIVATE_IP`, `PRIVATE_NET_SUBNET` and `PRIVATE_NET_RANGE` were not moved together, or `TRUSTED_PROXIES` was set to another address in an override file | `deploy/backup/deploy.sh config \| grep -E 'TRUSTED_PROXIES\|ipv4_address'` shows `TRUSTED_PROXIES` other than Caddy's `ipv4_address` plus `/32` | Set all three overrides together ([the rule](deploy-reference.md#client-address-and-private-net)), drop any `TRUSTED_PROXIES` override, then `deploy/backup/deploy.sh up -d`.   |
 
 Rows written before the fix keep the Docker address. Only new sign-ins are right.
+
+#### Behind the Cloudflare proxy
+
+Only with `EDGE_PROXY=cloudflare` ([mode](deploy-reference.md#mode-cloudflare)).
+
+| Symptom or exact message                                                                  | Cause                                                                                               | Fix                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FAIL EDGE_PROXY=cloudflare: .../origin.pem is missing` (or `origin.key`, `is not the key of`, `does not cover`, `has expired`) from `init-env.sh --check` | The Origin CA files are not where `CLOUDFLARE_ORIGIN_DIR` (default `.cloudflare/`) says, or do not belong together. | Put the certificate and key from the dashboard there, key mode 600, then `deploy/init-env.sh --check`.                                                                       |
+| Cloudflare shows error 525 or 526                                                         | SSL mode is Full (strict) and the origin certificate is missing, expired or for another host, or the server runs `EDGE_PROXY=none` with a self-signed one. | Fix the files and `deploy/backup/deploy.sh up -d`. A Let's Encrypt certificate also works with Full (strict), so `EDGE_PROXY=none` is a way back ([switch modes](deploy-reference.md#switch-modes)). |
+| Cloudflare shows error 521 or 522                                                         | Caddy is down, or ports 80 and 443 are closed to Cloudflare's ranges.                               | `deploy/backup/deploy.sh ps` and `logs caddy`. Open 443 to the internet or at least to Cloudflare's ranges.                                                                  |
+| Every visitor gets a TLS error or `certificate required` when browsing straight to the server | Expected: Authenticated Origin Pulls refuses everything that is not Cloudflare.                     | Use the domain through Cloudflare.                                                                                                                                           |
+| The devices page or an audit row shows a Cloudflare address (`104.x`, `172.64.x`, `2606:4700:`) | The request came from a range that is not in `cloudflare-ips.caddy` (Cloudflare added one), or without `CF-Connecting-IP`. | Run `deploy/cloudflare-ips.sh`, commit the diff, deploy the new version. Between releases, check [Cloudflare's lists](https://www.cloudflare.com/ips/).                        |
+| Caddy fails with `loading certificates` or `file does not exist`                         | The `.cloudflare` folder is missing: compose does not create it.                                   | `mkdir -p .cloudflare`, add the two files, `deploy/backup/deploy.sh up -d`.                                                                                                  |
 
 ### Gotenberg or PDF reports fail
 

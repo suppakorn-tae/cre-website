@@ -72,6 +72,8 @@ ${B}Usage${N}
 ${B}Options${N}
   --domain D          the site's host name, e.g. staging.example.com
   --backup on|off     backups on (production) or off (staging may skip them)
+  --edge MODE         none (the default) or cloudflare: is the site behind the
+                      Cloudflare proxy (orange cloud)? Asked when not given
   --version V         the release to deploy first, e.g. v1.0.0
   --yes               answer yes to every question (no root step is skipped);
                       steps that need a human (docker login, prompts) still ask
@@ -125,12 +127,14 @@ env_get() {
 }
 
 marked() { [ "$(env_get "STEP_$1" "$state_file")" = "done" ]; }
-mark() {
+# remember <KEY=value>: one line in the state file (the last one of a key wins).
+remember() {
   if [ ! -f "$state_file" ]; then
     echo "# Written by deploy/install.sh: steps a human confirmed. Safe to delete." >"$state_file"
   fi
-  echo "STEP_$1=done" >>"$state_file"
+  echo "$1" >>"$state_file"
 }
+mark() { remember "STEP_$1=done"; }
 
 as_root() {
   if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
@@ -151,6 +155,35 @@ need_domain() {
     '') return 1 ;;
     *[!A-Za-z0-9.-]*) die "the domain must be a bare host name such as example.com" ;;
   esac
+}
+
+# The proxy mode (IO-245): --edge, else the env file (EDGE_PROXY, none when the
+# key is missing), else what was answered before, else a question. Sets $edge
+# to none or cloudflare.
+need_edge() {
+  if [ -z "$edge" ] && [ -f "$env_file" ]; then
+    edge=$(env_get EDGE_PROXY "$env_file" | tr '[:upper:]' '[:lower:]')
+    [ -n "$edge" ] || edge=none
+  fi
+  [ -n "$edge" ] || edge=$(env_get EDGE_PROXY "$state_file")
+  if [ -z "$edge" ]; then
+    text "With the Cloudflare proxy (orange cloud) visitors reach Cloudflare, not this server." \
+      "Caddy then uses a Cloudflare Origin CA certificate instead of Let's Encrypt."
+    if ask "Is the site behind the Cloudflare proxy (orange cloud)?"; then edge=cloudflare; else edge=none; fi
+    remember "EDGE_PROXY=$edge"
+  fi
+  case "$edge" in
+    none | cloudflare) ;;
+    *) die "EDGE_PROXY is '$edge' in $env_file; use none or cloudflare" ;;
+  esac
+}
+
+# The folder with origin.pem and origin.key (compose.cloudflare.yaml).
+origin_dir() {
+  d=$(env_get CLOUDFLARE_ORIGIN_DIR "$env_file")
+  [ -n "$d" ] || d=$root/.cloudflare
+  case "$d" in /*) ;; *) d=$root/deploy/compose/$d ;; esac
+  printf '%s' "$d"
 }
 
 filled() { # filled <KEY>: set in the env file and not CHANGEME
@@ -218,8 +251,12 @@ manual_registry() {
   cmd "docker login ghcr.io"
 }
 manual_dns() {
-  text "An A record for the domain to this server's address; no AAAA record yet."
+  text "Without the Cloudflare proxy (EDGE_PROXY=none, the default): an A record for the"
+  text "domain to this server's address, at any DNS provider (or Cloudflare with the grey"
+  text "cloud); no AAAA record yet. Caddy gets a Let's Encrypt certificate by itself."
   cmd "dig +short ${domain:-<domain>}"
+  text "Behind the Cloudflare proxy (EDGE_PROXY=cloudflare): the same A record, with the orange"
+  text "cloud on. The domain then resolves to Cloudflare, not to this server; that is right."
   text "Details: $reference#dns-and-tls"
 }
 manual_mail() {
@@ -238,6 +275,25 @@ manual_env() {
   cmd "deploy/init-env.sh --check"
   text "With backups on you need two off-site buckets: BACKUP_S3_BUCKET and an object-lock"
   text "BACKUP_LOCK_S3_BUCKET (docs/runbooks/restore.md)."
+  text "Behind the Cloudflare proxy (orange cloud) add --edge-proxy cloudflare (it writes"
+  text "EDGE_PROXY=cloudflare) and do the Cloudflare steps below; without the proxy skip them."
+  manual_cloudflare
+}
+# What to do in the Cloudflare dashboard and on this server (EDGE_PROXY=cloudflare).
+manual_cloudflare() {
+  dir=$(origin_dir)
+  text "Cloudflare dashboard, for this domain:"
+  text "  1. SSL/TLS > Overview: set the encryption mode to Full (strict)."
+  text "  2. SSL/TLS > Origin Server > Create Certificate: let Cloudflare make the key, list the"
+  text "     domain and *.<domain>, 15 years. Copy the certificate and the private key (shown once)."
+  text "  3. SSL/TLS > Origin Server > Authenticated Origin Pulls: turn it on."
+  text "  4. DNS: the A record to this server with the orange cloud (Proxied)."
+  text "On this server (mode 600, never in git; there is no Let's Encrypt in this mode):"
+  cmd "mkdir -p $dir && chmod 700 $dir"
+  cmd "cat > $dir/origin.pem      # paste the certificate, then Ctrl-D"
+  cmd "cat > $dir/origin.key      # paste the private key, then Ctrl-D"
+  cmd "chmod 600 $dir/origin.key"
+  text "Details: $reference#dns-and-tls"
 }
 manual_secrets() {
   text "Copy every secret from .env.prod to the team secret store. Never paste .env.prod in chat."
@@ -353,11 +409,24 @@ do_dns() {
     warn "no domain given"
     return 2
   }
+  need_edge
   addr=$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR == 1 { print $1 }') || addr=
   mine=$(hostname -I 2>/dev/null || true)
   if [ -z "$addr" ]; then
-    warn "$domain does not resolve yet. Add an A record to this server, wait, then run again."
+    if [ "$edge" = cloudflare ]; then
+      warn "$domain does not resolve yet. Add an A record to this server with the orange cloud (Proxied), wait, then run again."
+    else
+      warn "$domain does not resolve yet. Add an A record to this server, wait, then run again."
+    fi
     return 2
+  fi
+  if [ "$edge" = cloudflare ]; then
+    # With the orange cloud the name resolves to Cloudflare, so a mismatch with
+    # this host's address is expected and says nothing about the setup.
+    ok "$domain resolves ($addr); behind the Cloudflare proxy that is a Cloudflare address, not this server"
+    text "The A record in Cloudflare must point to this server's public address, with the orange cloud."
+    mark dns
+    return 0
   fi
   case " $mine " in
     *" $addr "*) ok "$domain points at this server ($addr)" ;;
@@ -394,6 +463,7 @@ do_env() {
       warn "the env file needs the domain"
       return 2
     }
+    need_edge
     if [ -z "$backup" ]; then
       text "Backups copy the database off-site every day (pgBackRest)." \
         "Production needs them. Staging may run without them."
@@ -413,14 +483,20 @@ do_env() {
         "Empty answers stay CHANGEME; fill them in .env.prod later."
     fi
     text "init-env.sh asks for each value it cannot make. Secrets are hidden and never printed."
-    bash "$here/init-env.sh" --domain "$domain" --example "$example" --output "$env_file" || {
+    bash "$here/init-env.sh" --domain "$domain" --edge-proxy "$edge" --example "$example" --output "$env_file" || {
       [ "$backup" != off ] || rm -f "$example"
       return 1
     }
     [ "$backup" != off ] || rm -f "$example"
   fi
+  need_edge
+  if [ "$edge" = cloudflare ] && { [ ! -f "$(origin_dir)/origin.pem" ] || [ ! -f "$(origin_dir)/origin.key" ]; }; then
+    text "The site is behind the Cloudflare proxy. Caddy needs the Origin CA certificate and key" \
+      "as files, and Cloudflare must be set up for it:"
+    manual_cloudflare
+  fi
   while ! bash "$here/init-env.sh" --check "$env_file"; do
-    warn "fill the values above in $env_file (an editor, mode stays 600)"
+    warn "fix the problems above: the values in $env_file (an editor, mode stays 600) or the Origin CA files"
     ask "Check again?" y || return 2
   done
 }
@@ -522,7 +598,7 @@ run_step() {
 }
 
 main() {
-  domain='' backup='' version='' assume_yes=0 only='' mode=walk
+  domain='' backup='' edge='' version='' assume_yes=0 only='' mode=walk
   while [ $# -gt 0 ]; do
     case "$1" in
       --manual) mode=manual ;;
@@ -540,6 +616,11 @@ main() {
       --backup)
         [ $# -gt 1 ] || die "--backup needs on or off"
         case "$2" in on | off) backup=$2 ;; *) die "--backup is on or off" ;; esac
+        shift
+        ;;
+      --edge)
+        [ $# -gt 1 ] || die "--edge needs none or cloudflare"
+        case "$2" in none | cloudflare) edge=$2 ;; *) die "--edge is none or cloudflare" ;; esac
         shift
         ;;
       --version)

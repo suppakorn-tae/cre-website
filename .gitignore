@@ -23,3 +23,6 @@ out/
 .vscode/
 contracts/openapi/dist/
 contracts/openapi/.merged.yaml
+
+# Cloudflare Origin CA certificate and key (deploy/compose/compose.cloudflare.yaml)
+/.cloudflare/

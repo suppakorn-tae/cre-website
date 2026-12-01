@@ -239,6 +239,34 @@ ds_run "BACKUP_ENABLED=false
 PUBLIC_NET_IPV6=true" STUB_USERLAND_PROXY=true -- ps
 check "ps does not warn" [ -z "$(printf '%s' "$out" | grep 'userland proxy')" ]
 
+# The Cloudflare proxy mode is opt-in (IO-245): compose.cloudflare.yaml joins
+# the file list only for EDGE_PROXY=cloudflare, in any case; none is the
+# default; any other value is refused before compose runs.
+ds_run "BACKUP_ENABLED=false" -- up -d
+check "no cloudflare file by default" [ -z "$(grep compose.cloudflare.yaml "$work/docker.log")" ]
+ds_run "BACKUP_ENABLED=false
+EDGE_PROXY=none" -- up -d
+check "no cloudflare file for none" [ "$code" = 0 ] && ! grep -q compose.cloudflare.yaml "$work/docker.log"
+ds_run "BACKUP_ENABLED=false
+EDGE_PROXY=" -- up -d
+check "no cloudflare file for an empty value" [ "$code" = 0 ] && ! grep -q compose.cloudflare.yaml "$work/docker.log"
+ds_run "BACKUP_ENABLED=false
+EDGE_PROXY=NONE" -- up -d
+check "none is case-insensitive" [ "$code" = 0 ] && ! grep -q compose.cloudflare.yaml "$work/docker.log"
+ds_run "BACKUP_ENABLED=false
+EDGE_PROXY=cloudflare" -- up -d
+check "cloudflare file for cloudflare" has "compose.cloudflare.yaml" "$work/docker.log"
+ds_run "BACKUP_ENABLED=false
+EDGE_PROXY=Cloudflare" -- up -d
+check "cloudflare is case-insensitive" has "compose.cloudflare.yaml" "$work/docker.log"
+for bad in cloudflared proxy true cf "cloudflare,none"; do
+  ds_run "BACKUP_ENABLED=false
+EDGE_PROXY=$bad" -- up -d
+  check "refuse EDGE_PROXY=$bad" [ "$code" = 1 ]
+  check "refuse EDGE_PROXY=$bad message" said "is not none or cloudflare"
+  check "refuse EDGE_PROXY=$bad no compose" [ ! -s "$work/docker.log" ]
+done
+
 # With backup on, db runs the locally built cre-pgbackrest:local, which no
 # registry has: deploy.sh tells compose never to pull it.
 ds_run "BACKUP_ENABLED=false" -- ps
