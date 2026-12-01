@@ -119,6 +119,8 @@ check "help: exit 0, lists steps and modes" all '[ "$code" = 0 ]' 'said "\-\-man
 inst '' -- --manual
 check "manual: every step, nothing run" all '[ "$code" = 0 ]' 'said "12. Staging acceptance"' \
   'said "get.docker.com"' 'said "BACKUP_ENABLED=false"' '[ ! -s "$work/calls.log" ]'
+check "manual: covers both proxy modes" all 'said "EDGE_PROXY=none"' 'said "EDGE_PROXY=cloudflare"' 'said "Full (strict)"' \
+  'said "Authenticated Origin Pulls"' 'said "origin.key"' 'said "Let.s Encrypt"'
 inst '' -- --list
 check "list: shows the steps" all '[ "$code" = 0 ]' 'said "1. docker"' 'said "12. checklist"'
 inst '' -- --step nope
@@ -162,13 +164,36 @@ inst 'y\n' STUB_GROUPS=docker -- --step registry
 check "registry: private runs docker login" logged "docker login ghcr.io"
 
 # 6. DNS: right address, wrong address.
-inst '' STUB_DNS=203.0.113.7 -- --step dns --domain staging.example.com
+inst '' STUB_DNS=203.0.113.7 -- --step dns --domain staging.example.com --edge none
 check "dns: points here" all '[ "$code" = 0 ]' 'said "points at this server"'
 rm -f "$srv/.env.install"
-inst 'n\n' STUB_DNS=198.51.100.9 -- --step dns --domain staging.example.com
+inst 'n\n' STUB_DNS=198.51.100.9 -- --step dns --domain staging.example.com --edge none
 check "dns: other address asks, no stops" all '[ "$code" = 0 ]' 'said "points at 198.51.100.9"' 'said "stopped at step"' '[ ! -f "$srv/.env.install" ]'
 inst '' -- --step dns --domain "bad domain"
 check "dns: refuses a bad domain" [ "$code" = 1 ]
+
+# 6b. The Cloudflare proxy (IO-245): asked once, remembered, and the DNS step
+# does not compare the address, because the name resolves to Cloudflare.
+rm -f "$srv/.env.install"
+inst '' STUB_DNS=104.21.0.1 -- --step dns --domain cf.example.com --edge cloudflare
+check "dns cloudflare: no address mismatch, done" all '[ "$code" = 0 ]' 'said "behind the Cloudflare proxy that is a Cloudflare address"' \
+  '! said "points at"' '! said "stopped at step"' 'grep -qx "STEP_dns=done" "$srv/.env.install"'
+rm -f "$srv/.env.install"
+inst 'y\n' STUB_DNS=104.21.0.1 -- --step dns --domain cf.example.com
+check "dns asks about the proxy and remembers yes" all '[ "$code" = 0 ]' 'said "Is the site behind the Cloudflare proxy"' \
+  'grep -qx "EDGE_PROXY=cloudflare" "$srv/.env.install"' '! said "points at"'
+rm -f "$srv/.env.install"
+inst 'n\nn\n' STUB_DNS=198.51.100.9 -- --step dns --domain cf.example.com
+check "dns asks about the proxy and remembers no, then compares as before" all 'grep -qx "EDGE_PROXY=none" "$srv/.env.install"' \
+  'said "points at 198.51.100.9"'
+rm -f "$srv/.env.install"
+inst '' STUB_DNS= -- --step dns --domain cf.example.com --edge cloudflare
+check "dns cloudflare: unresolved asks for a proxied record" all '[ "$code" = 0 ]' 'said "orange cloud (Proxied)"' 'said "stopped at step"'
+inst '' -- --step dns --domain cf.example.com --edge proxied
+check "--edge refuses another value" all '[ "$code" = 1 ]' 'said "none or cloudflare"'
+inst '' -- --edge
+check "--edge needs a value" [ "$code" = 1 ]
+rm -f "$srv/.env.install"
 
 # 7. The env file, backups off (staging) and on.
 # shellcheck disable=SC2086
@@ -190,6 +215,34 @@ check "env on: written and checked" all '[ "$code" = 0 ]' 'grep -qx "BACKUP_ENAB
 sed -i 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=CHANGEME/' "$envf"
 inst 'n\n' -- --step env
 check "env incomplete: names the key, stops" all '[ "$code" = 0 ]' 'said "SMTP_PASSWORD is still CHANGEME"' 'said "stopped at step"'
+
+# 7b. The env file behind Cloudflare: EDGE_PROXY=cloudflare, the dashboard and
+# file steps are shown, and the step waits until the Origin CA files are there.
+rm -f "$envf" "$srv/.env.install"
+# shellcheck disable=SC2086
+inst 'n\n' $init_vars -- --step env --domain cf.example.com --backup off --edge cloudflare
+check "env cloudflare: EDGE_PROXY written" all 'grep -qx "EDGE_PROXY=cloudflare" "$envf"' '[ "$(grep -c "^EDGE_PROXY=" "$envf")" = 1 ]'
+check "env cloudflare: shows the dashboard and file steps" all 'said "Full (strict)"' 'said "Authenticated Origin Pulls"' \
+  'said "Origin Server > Create Certificate"' 'said "$srv/.cloudflare/origin.key"' 'said "chmod 600"'
+check "env cloudflare: stops while the files are missing" all '[ "$code" = 0 ]' 'said "origin.pem is missing"' 'said "stopped at step"'
+inst '' -- --list
+check "list: env not done without the files" said "·  7. env"
+mkdir -p "$srv/.cloudflare"
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=cf.example.com \
+  -addext "subjectAltName=DNS:cf.example.com" -keyout "$srv/.cloudflare/origin.key" \
+  -out "$srv/.cloudflare/origin.pem" >/dev/null 2>&1
+chmod 600 "$srv/.cloudflare/origin.key"
+inst '' -- --step env
+check "env cloudflare: passes once the files are there, no question" all '[ "$code" = 0 ]' '! said "Is the site behind"' \
+  '! said "stopped at step"' 'said "ok"'
+inst '' -- --list
+check "list: env done with the files" said "✓  7. env"
+# A site without the setting is none, and is not asked.
+sed -i '/^EDGE_PROXY=/d' "$envf"
+rm -f "$srv/.env.install"
+inst '' -- --step dns --domain cf.example.com
+check "an env file without EDGE_PROXY means none" all '! said "Is the site behind"' 'said "does not resolve"'
+rm -f "$envf" "$srv/.env.install"
 
 # 8. Steps only a human confirms are remembered.
 inst 'y\n' -- --step secrets
