@@ -9,6 +9,10 @@ services:
   db:
     # Wrapper sets DB_IMAGE=cre-pgbackrest:local when backup is on.
     image: ${DB_IMAGE:-postgres:19.0-trixie}
+    # cre-pgbackrest:local exists only on this host (deploy.sh builds it), so
+    # `pull` must skip it: the wrapper sets DB_PULL_POLICY=never then.
+    # Without backup, missing is the Compose default for the stock image.
+    pull_policy: ${DB_PULL_POLICY:-missing}
     # The pgbackrest image sets its own ENTRYPOINT for the backup
     # service; db must keep the stock postgres one.
     entrypoint: ["docker-entrypoint.sh"]

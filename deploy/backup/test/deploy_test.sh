@@ -30,7 +30,7 @@ case "$1" in
   compose)
     if [ "$2" = version ]; then echo "${STUB_COMPOSE:-2.40.0}"; exit 0; fi
     echo "compose $* api=${IMAGE_DIGEST_API:-} web=${IMAGE_DIGEST_WEB:-}" >>"$DOCKER_LOG"
-    echo "api=${CRE_REV_API:-} worker=${CRE_REV_WORKER:-} db=${CRE_REV_DB:-} rustfs=${CRE_REV_RUSTFS:-}" >"$DOCKER_LOG.rev"
+    echo "api=${CRE_REV_API:-} worker=${CRE_REV_WORKER:-} db=${CRE_REV_DB:-} rustfs=${CRE_REV_RUSTFS:-} dbpull=${DB_PULL_POLICY:-}" >"$DOCKER_LOG.rev"
     ;;
 esac
 EOF
@@ -238,6 +238,13 @@ check "warns while the userland proxy is on" said "userland proxy"
 ds_run "BACKUP_ENABLED=false
 PUBLIC_NET_IPV6=true" STUB_USERLAND_PROXY=true -- ps
 check "ps does not warn" [ -z "$(printf '%s' "$out" | grep 'userland proxy')" ]
+
+# With backup on, db runs the locally built cre-pgbackrest:local, which no
+# registry has: deploy.sh tells compose never to pull it.
+ds_run "BACKUP_ENABLED=false" -- ps
+check "backup off: compose pulls db as usual" [ -z "$(sed -n 's/.*dbpull=\([a-z]*\).*/\1/p' "$work/docker.log.rev")" ]
+ds_run "BACKUP_ENABLED=true" -- ps
+check "backup on: db is never pulled" has "dbpull=never" "$work/docker.log.rev"
 
 [ "$fails" -eq 0 ] || {
   echo "$fails failure(s)"

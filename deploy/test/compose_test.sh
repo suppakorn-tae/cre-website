@@ -221,6 +221,16 @@ check_logs() {
 render prod backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
 [ -s "$work/prod.json" ] && check_stack prod api,backup && check_secrets prod 1 && check_logs prod && check_client_ip prod
 
+# deploy.sh sets these with backup on: the local db image is never pulled.
+(
+  export DB_IMAGE=cre-pgbackrest:local DB_PULL_POLICY=never
+  render prod-wrapper backup "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
+)
+stack=prod-wrapper
+[ -s "$work/prod-wrapper.json" ] && eq "the local db image is never pulled" '.services.db.pull_policy' never
+stack=prod
+[ -s "$work/prod.json" ] && eq "db is pulled when missing by default" '.services.db.pull_policy' missing
+
 render prod-nobackup "" "$prod_env" compose.yaml compose.backup.yaml compose.prod.yaml
 [ -s "$work/prod-nobackup.json" ] && check_stack prod-nobackup api && check_secrets prod-nobackup 0 && check_logs prod-nobackup && check_client_ip prod-nobackup
 
