@@ -21,5 +21,10 @@ func Routes(r chi.Router, d app.Deps) {
 	}
 	if d.DB != nil {
 		mountAudit(r, audit.NewReader(d.DB))
+		var active admin.ActiveCounter
+		if d.Sessions != nil {
+			active = d.Sessions
+		}
+		mountOverview(r, admin.NewOverviewService(d.DB, active))
 	}
 }

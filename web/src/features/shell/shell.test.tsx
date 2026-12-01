@@ -51,7 +51,7 @@ describe('AppShell', () => {
     expect(html).toContain('เนื้อหา');
   });
 
-  it('renders the six admin menu items for the admin variant', () => {
+  it('renders the seven admin menu items for the admin variant', () => {
     const html = wrap(
       <AppShell
         variant="admin"
@@ -62,6 +62,7 @@ describe('AppShell', () => {
       </AppShell>,
     );
     for (const label of [
+      'ภาพรวม',
       'จัดการผู้ใช้',
       'คำแนะนำตัวชี้วัด',
       'เกณฑ์ RL (a–e)',
@@ -71,11 +72,11 @@ describe('AppShell', () => {
     ]) {
       expect(html).toContain(label);
     }
-    expect(html.match(/<li>/g)).toHaveLength(6);
+    expect(html.match(/<li>/g)).toHaveLength(7);
     expect(html).toMatch(/aria-current="page"[^>]*>(?:(?!<li).)*จัดการผู้ใช้/);
     // Every item has a decorative icon (the header has its own, outside the nav).
     const nav = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
-    expect(nav.match(/<svg[^>]*aria-hidden="true"/g)).toHaveLength(6);
+    expect(nav.match(/<svg[^>]*aria-hidden="true"/g)).toHaveLength(7);
   });
 });
 

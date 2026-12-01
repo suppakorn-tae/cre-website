@@ -6,6 +6,7 @@
   },
   "adminNav": {
     "label": "เมนูผู้ดูแลระบบ",
+    "overview": "ภาพรวม",
     "users": "จัดการผู้ใช้",
     "advice": "คำแนะนำตัวชี้วัด",
     "thresholds": "เกณฑ์ RL (a–e)",
