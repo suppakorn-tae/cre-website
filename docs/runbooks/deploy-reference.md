@@ -218,15 +218,98 @@ Check: `timedatectl` shows `System clock synchronized: yes` and `NTP service: ac
 
 ## DNS and TLS
 
-1. Add an `A` record for `conriskexpert.com` pointing to the server. Add an `AAAA` record only after [IPv6 is enabled](deploy.md#enable-ipv6-optional); before that, IPv6 visitors show Docker's gateway address.
+Two modes, chosen by `EDGE_PROXY` in `.env.prod` (optional, default `none`). The mode changes who sits in front of Caddy and where its certificate comes from. The security headers, the plain-HTTP rules (the api answers 403, pages redirect) and the TRACE block are the same in both.
+
+| `EDGE_PROXY`     | Who reaches Caddy                                                        | Certificate                                                               | Client address                                                       |
+| ---------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `none` (default) | Visitors, directly. Any DNS provider, or Cloudflare with the grey cloud  | Let's Encrypt, by Caddy itself (`ACME_EMAIL`)                             | The TCP peer. A client `X-Forwarded-For` is ignored                  |
+| `cloudflare`     | Only Cloudflare (Authenticated Origin Pulls), site behind the orange cloud | A Cloudflare Origin CA certificate you make by hand, in files on the host | `CF-Connecting-IP`, believed only from Cloudflare's published ranges |
+
+### Mode none
+
+1. Add an `A` record for `conriskexpert.com` pointing to the server. Add an `AAAA` record only after [IPv6 is enabled](deploy.md#enable-ipv6-optional); before that, IPv6 visitors show Docker's gateway address. With Cloudflare as the DNS provider, keep the record grey (DNS only).
 2. Open ports 80 and 443 to the internet. Nothing else is published.
 3. Caddy gets a Let's Encrypt certificate on first start (`ACME_EMAIL` in `.env.prod`). The `caddy-data` volume keeps it; do not delete the volume.
 
 Check: `dig +short conriskexpert.com` prints the server address.
 
+### Mode cloudflare
+
+Use it when the site sits behind the Cloudflare proxy (the free plan is enough). Visitors reach Cloudflare, which connects to this server over HTTPS. There is no Caddy plugin and no Cloudflare API token on the server.
+
+In the Cloudflare dashboard, for the domain:
+
+1. SSL/TLS > Overview: set the encryption mode to **Full (strict)**, so Cloudflare checks the origin certificate. Never use Flexible: Cloudflare would connect over plain HTTP, and the api answers 403 there.
+2. SSL/TLS > Origin Server > Create Certificate: let Cloudflare generate the private key (RSA or ECC), list `conriskexpert.com` and `*.conriskexpert.com`, choose 15 years. Copy the certificate and the private key; the key is shown only once.
+3. SSL/TLS > Origin Server > Authenticated Origin Pulls: turn it on. Cloudflare then presents a client certificate to the origin, and Caddy accepts nothing else.
+4. DNS: the `A` record points to this server's public address with the orange cloud (Proxied). The name then resolves to Cloudflare, not to this server. Keep the `AAAA` record out until [IPv6 is enabled](deploy.md#enable-ipv6-optional).
+
+On the server, in the repository root:
+
+```sh
+mkdir -p .cloudflare && chmod 700 .cloudflare
+cat > .cloudflare/origin.pem   # paste the certificate, then Ctrl-D
+cat > .cloudflare/origin.key   # paste the private key, then Ctrl-D
+chmod 600 .cloudflare/origin.key
+```
+
+Then set `EDGE_PROXY=cloudflare` in `.env.prod` (`deploy/init-env.sh --edge-proxy cloudflare` writes it into a new file) and run `deploy/init-env.sh --check`. With this mode it also looks at both files: they exist, the key is mode 600 or 400, the key belongs to the certificate, the certificate has not expired and it covers `SITE_ADDRESS`.
+
+`deploy/backup/deploy.sh` then adds [`compose.cloudflare.yaml`](../../deploy/compose/compose.cloudflare.yaml). It swaps Caddy's Caddyfile for [`Caddyfile.cloudflare`](../../deploy/compose/Caddyfile.cloudflare) and mounts these files:
+
+| File                                                                                  | Where it comes from                                                              |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `origin.pem` and `origin.key` in `CLOUDFLARE_ORIGIN_DIR` (default `.cloudflare/`)     | Made by hand in step 2. Ignored by git; never in an image, a volume or the environment |
+| [`cloudflare-origin-pull-ca.pem`](../../deploy/compose/cloudflare-origin-pull-ca.pem) | Cloudflare's public CA for the origin-pull client certificate, committed         |
+| [`cloudflare-ips.caddy`](../../deploy/compose/cloudflare-ips.caddy)                   | Cloudflare's published IP ranges, committed                                      |
+
+Good to know:
+
+- Only Cloudflare trusts an Origin CA certificate. A browser that reaches the server directly would see an untrusted certificate, and Authenticated Origin Pulls refuses the connection first.
+- The origin-pull certificate Cloudflare presents is the same for every Cloudflare customer: it proves "this is Cloudflare", not "this is my zone". Another customer's zone could point at your IP and pass the handshake. That is why the client address still depends on the IP ranges, and why Caddy takes it from `CF-Connecting-IP`, which Cloudflare sets to the caller's real address.
+- Cloudflare's ranges change rarely. Before each release run `deploy/cloudflare-ips.sh --check` (it needs the network, so it is not part of CI). If it exits 1, run `deploy/cloudflare-ips.sh`, read the diff and commit [`cloudflare-ips.caddy`](../../deploy/compose/cloudflare-ips.caddy). A range that is missing means visitors behind it show a Cloudflare address.
+- The origin-pull CA expires on 2029-11-01 (`deploy/test/caddyfile_test.sh` fails once it has). Replace the file from <https://developers.cloudflare.com/ssl/static/authenticated_origin_pull_ca.pem> and update the fingerprint in that test.
+- A per-zone origin-pull certificate (one you upload to Cloudflare for this zone) is stricter and only needs a different CA file here. It is not set up.
+
+Check, after `deploy/backup/deploy.sh up -d`:
+
+```sh
+curl -sI https://conriskexpert.com/api/v1/healthz                                  # through Cloudflare: 200
+curl -skI --resolve conriskexpert.com:443:<server-ip> https://conriskexpert.com/   # direct to the server: fails
+```
+
+The second command must fail at the TLS handshake (`certificate required`). Then sign in and open `/account/devices`: the current device shows your network, not a Cloudflare or Docker address.
+
+### Switch modes
+
+Only Cloudflare trusts an Origin CA certificate, so the order matters. Each switch has a short window of failures; do the steps one after another.
+
+None to cloudflare (the mode first, the orange cloud last):
+
+1. In the dashboard, make the Origin CA certificate, set Full (strict) and turn on Authenticated Origin Pulls. While the record is grey, these change nothing for visitors. Put `origin.pem` and `origin.key` on the server.
+2. Set `EDGE_PROXY=cloudflare` in `.env.prod`, run `deploy/init-env.sh --check` and `deploy/backup/deploy.sh up -d`. Visitors who still reach the server directly now fail, so go straight to step 3.
+3. Turn the record orange. Visitors whose resolver still has the old address fail until its TTL ends (5 minutes with the default).
+
+Cloudflare to none (the orange cloud last, again):
+
+1. Set `EDGE_PROXY=none` (or remove the line) and run `deploy/backup/deploy.sh up -d`. Caddy asks Let's Encrypt for a certificate and stops asking for a client certificate. Cloudflare's Full (strict) accepts a Let's Encrypt certificate, so proxied visitors keep working. Visitors show a Cloudflare address in sessions and audit rows from now until step 2, so keep the window short.
+2. Turn the record grey (DNS only). Check `deploy/backup/deploy.sh logs caddy | grep -i "certificate obtained"`. If Let's Encrypt could not reach the server through the proxy, it succeeds once the record is grey; run `deploy/backup/deploy.sh restart caddy` if it does not retry.
+3. Delete the Origin CA certificate in the dashboard when you will not go back.
+
+Never turn the cloud grey while `EDGE_PROXY=cloudflare` is set (browsers get a certificate they do not trust and Caddy demands a client certificate). Never leave `EDGE_PROXY=none` behind the orange cloud for longer than the switch: every visitor then shows a Cloudflare address, so rate limits count Cloudflare, not visitors.
+
 ## Client address and private-net
 
 The api records the visitor's network in each session (the devices page) and the visitor's address in each audit row, and rate limits by it. It reads the address from `X-Forwarded-For` only when the request comes from `TRUSTED_PROXIES`. Compose sets that to Caddy's fixed address on `private-net` (`CADDY_PRIVATE_IP`, default `172.30.0.2`) as a single `/32`, so no other container (web, for one) can forge a client address. Caddy replaces any `X-Forwarded-For` the visitor sent.
+
+Behind the Cloudflare proxy ([mode cloudflare](#mode-cloudflare)) the chain is one hop longer, and the api side stays the same:
+
+1. The visitor connects to Cloudflare. Cloudflare connects to Caddy and sets `CF-Connecting-IP` to the visitor's address (and appends it to `X-Forwarded-For`).
+2. [`Caddyfile.cloudflare`](../../deploy/compose/Caddyfile.cloudflare) sets `trusted_proxies static` to Cloudflare's published ranges and nothing else (never `private_ranges`, never `0.0.0.0/0`), and `client_ip_headers CF-Connecting-IP`. When the TCP peer is inside a range, Caddy takes the client address from that header. For any other peer it ignores `CF-Connecting-IP` and `X-Forwarded-For` and uses the peer's own address.
+3. Every `reverse_proxy` then sets `X-Forwarded-For` to exactly that address (`header_up X-Forwarded-For {client_ip}`). Without it Caddy would pass on `visitor, cloudflare-edge`, and the api, which reads the last entry, would take the Cloudflare address for the visitor.
+4. The api trusts only Caddy's address (`TRUSTED_PROXIES`), reads that one entry and gets the visitor. Sessions, audit rows, rate limits and logs work as without Cloudflare.
+
+If a request ever arrives from Cloudflare without `CF-Connecting-IP`, the client address is the Cloudflare edge address. [`deploy/test/cloudflare_edge_test.sh`](../../deploy/test/cloudflare_edge_test.sh) runs the real Caddyfile and checks the chain, including that a forged header from a non-Cloudflare peer never reaches the api. `deploy/backup/deploy.sh config | grep Caddyfile` shows which mode a host runs.
 
 For this, `private-net` has a fixed subnet (`PRIVATE_NET_SUBNET`, default `172.30.0.0/24`). Other containers take addresses only from `PRIVATE_NET_RANGE` (default `172.30.0.128/25`), so Caddy's address is free whatever order they start in.
 

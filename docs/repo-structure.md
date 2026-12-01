@@ -130,12 +130,17 @@ deploy/
 │   ├── compose.test.yaml     Stack for e2e tests
 │   ├── Caddyfile             Dev proxy (local CA)
 │   ├── Caddyfile.prod        Production proxy, TLS and security headers
+│   ├── Caddyfile.cloudflare  The same behind the Cloudflare proxy (EDGE_PROXY=cloudflare): Origin CA, origin pulls, CF-Connecting-IP
+│   ├── compose.cloudflare.yaml  Optional overlay for it: the Caddyfile, the ranges, the origin-pull CA and the Origin CA folder
+│   ├── cloudflare-ips.caddy  Cloudflare's IP ranges Caddy trusts (made by cloudflare-ips.sh)
+│   ├── cloudflare-origin-pull-ca.pem  Cloudflare's public CA for Authenticated Origin Pulls
 │   └── env.prod.example      Production env template (dev template: .env.example)
 ├── backup/                   pgBackRest container, deploy.sh wrapper, restore check, metrics, tests
 ├── logs/                     Host log setup (journald, optional forwarding)
 ├── install.sh                Walkthrough to set up a new server (--manual prints the steps)
 ├── check-docker.sh           Stops on a Docker or Compose that is too old
 ├── init-env.sh               Writes .env.prod for the first deploy
+├── cloudflare-ips.sh         Refreshes (or --check) the Cloudflare ranges in compose/cloudflare-ips.caddy
 ├── upgrade.sh                Upgrade or roll back to one release (a menu with no arguments)
 ├── grant-admin.sh            Makes the first admin
 └── test/                     Shell tests for the scripts, Caddyfiles and compose files
