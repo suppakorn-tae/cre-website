@@ -1,1 +1,20 @@
-{}
+/admin/overview:
+  get:
+    operationId: adminGetOverview
+    summary: Totals across all users for the admin overview (UC-14, FR-58)
+    description: |
+      Admin only. Aggregates only: no per-user or per-project figure and no
+      project, version or answer content (BR-21). Counts leave out
+      deactivated and anonymised accounts and soft-deleted projects and
+      versions. Months are calendar months in Asia/Bangkok.
+    responses:
+      '200':
+        description: The overview figures.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/admin.yaml#/AdminOverview
+      '401':
+        $ref: ../schemas/common.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../schemas/common.yaml#/responses/Forbidden
