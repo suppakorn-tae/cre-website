@@ -294,3 +294,70 @@ AdminExportRequest:
     include_deleted:
       type: boolean
       description: Include soft-deleted projects and versions.
+AdminOverview:
+  type: object
+  description: Totals across all users (FR-58). Never per user or per project (BR-21).
+  required:
+    - user_count
+    - active_user_count
+    - active_window_minutes
+    - project_count
+    - version_count
+    - versions_per_project
+    - growth
+    - generated_at
+  properties:
+    user_count:
+      type: integer
+      minimum: 0
+      description: Active accounts; deactivated and anonymised ones excluded.
+    active_user_count:
+      type: integer
+      minimum: 0
+      description: Distinct active accounts with a request in the last active_window_minutes.
+    active_window_minutes:
+      type: integer
+      minimum: 1
+      description: The window of active_user_count, in minutes (15).
+    project_count:
+      type: integer
+      minimum: 0
+      description: Non-deleted projects of all users.
+    version_count:
+      type: integer
+      minimum: 0
+      description: Non-deleted assessment versions of non-deleted projects.
+    versions_per_project:
+      type: number
+      minimum: 0
+      description: version_count / project_count, rounded to 2 decimals; 0 when there are no projects.
+    growth:
+      type: array
+      description: The last 12 calendar months (Asia/Bangkok), oldest first, the current month last.
+      minItems: 12
+      maxItems: 12
+      items:
+        $ref: '#/AdminOverviewMonth'
+    generated_at:
+      $ref: common.yaml#/schemas/Timestamp
+AdminOverviewMonth:
+  type: object
+  required: [month, new_users, new_projects, new_versions]
+  properties:
+    month:
+      type: string
+      pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+      description: Calendar month, YYYY-MM.
+      examples: ['2026-12']
+    new_users:
+      type: integer
+      minimum: 0
+      description: Accounts created in the month that are still active.
+    new_projects:
+      type: integer
+      minimum: 0
+      description: Projects created in the month that are not deleted.
+    new_versions:
+      type: integer
+      minimum: 0
+      description: Assessment versions created in the month that are not deleted.

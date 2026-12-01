@@ -482,6 +482,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Totals across all users for the admin overview (UC-14, FR-58)
+         * @description Admin only. Aggregates only: no per-user or per-project figure and no
+         *     project, version or answer content (BR-21). Counts leave out
+         *     deactivated and anonymised accounts and soft-deleted projects and
+         *     versions. Months are calendar months in Asia/Bangkok.
+         */
+        get: operations["adminGetOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/versions/{version_id}/answers": {
         parameters: {
             query?: never;
@@ -1460,6 +1483,37 @@ export interface components {
             user_ids?: components["schemas"]["Uuid"][];
             /** @description Include soft-deleted projects and versions. */
             include_deleted: boolean;
+        };
+        /** @description Totals across all users (FR-58). Never per user or per project (BR-21). */
+        AdminOverview: {
+            /** @description Active accounts; deactivated and anonymised ones excluded. */
+            user_count: number;
+            /** @description Distinct active accounts with a request in the last active_window_minutes. */
+            active_user_count: number;
+            /** @description The window of active_user_count, in minutes (15). */
+            active_window_minutes: number;
+            /** @description Non-deleted projects of all users. */
+            project_count: number;
+            /** @description Non-deleted assessment versions of non-deleted projects. */
+            version_count: number;
+            /** @description version_count / project_count, rounded to 2 decimals; 0 when there are no projects. */
+            versions_per_project: number;
+            /** @description The last 12 calendar months (Asia/Bangkok), oldest first, the current month last. */
+            growth: components["schemas"]["AdminOverviewMonth"][];
+            generated_at: components["schemas"]["Timestamp"];
+        };
+        AdminOverviewMonth: {
+            /**
+             * @description Calendar month, YYYY-MM.
+             * @example 2026-12
+             */
+            month: string;
+            /** @description Accounts created in the month that are still active. */
+            new_users: number;
+            /** @description Projects created in the month that are not deleted. */
+            new_projects: number;
+            /** @description Assessment versions created in the month that are not deleted. */
+            new_versions: number;
         };
         /**
          * @description Indicator code, e.g. `EC-HS-2`.
@@ -3130,6 +3184,28 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    adminGetOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The overview figures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listAnswers: {

@@ -48,7 +48,7 @@
 
 \title{\textcolor{creBlue}{\textbf{Construction Risk Expert (CRE)}}\\[2pt]\large Requirements \& Use Case Specification}
 \author{Suppakorn Krabtong}
-\date{v1.17 --- 29 November 2026}
+\date{v1.18 --- 1 December 2026}
 
 \begin{document}
 \maketitle
@@ -217,7 +217,7 @@ UC-10 & View advice and choose strategy & User & \ext{} UC-09 when level $\in\{\
 UC-11 & Generate PDF report & User & Async report job (HTTP 202 + job id); HTML template $\to$ PDF. \inc{} UC-12. \\
 UC-12 & Track job status & User / Admin & Poll job state: queued / running / done / failed. Included by UC-11, UC-18. \\
 UC-13 & Download PDF report & User & Auth-checked stream of \texttt{reports/\{id\}.pdf} via api. \\
-UC-14 & Manage users & Admin & List, search, change role, deactivate, delete (anonymise). \\
+UC-14 & Manage users & Admin & Overview of totals (FR-58); list, search, change role, deactivate, delete (anonymise). \\
 UC-15 & Manage indicator advice & Admin & Add / edit / remove / reorder items in lists $\RL,\RIC,\RIT,\RIE$. \\
 UC-16 & Edit RL thresholds ($a$--$e$) & Admin & Per-indicator thresholds used to score $X \to \RL$. \\
 UC-17 & Edit impact thresholds ($\RIC$, $\RIT$) & Admin & Shared tables that score $y_1 \to \RIC$ and $y_2 \to \RIT$. \\
@@ -429,7 +429,7 @@ Postcondition & None; storage is never exposed directly. \\
 \toprule
 Actor & Administrator \\
 Precondition & Logged in with role \texttt{admin}. \\
-Main flow & 1.~Admin lists and searches users by e-mail or organisation.\newline 2.~Admin opens a user; system shows e-mail, sign-in methods, organisation, role, status, number of projects and number of assessment versions. The projects and versions themselves cannot be opened (BR-21).\newline 3.~Admin changes a role (\texttt{user}/\texttt{admin}) or deactivates/reactivates a user.\newline 4.~Admin deletes a user: the account is anonymised as in UC-04 (1b); projects and versions are retained (BR-13).\newline 5.~System saves the change and writes an audit entry (BR-20). \\
+Main flow & 1.~Admin opens the admin area on an overview of totals across all users (FR-58), then lists and searches users by e-mail or organisation.\newline 2.~Admin opens a user; system shows e-mail, sign-in methods, organisation, role, status, number of projects and number of assessment versions. The projects and versions themselves cannot be opened (BR-21).\newline 3.~Admin changes a role (\texttt{user}/\texttt{admin}) or deactivates/reactivates a user.\newline 4.~Admin deletes a user: the account is anonymised as in UC-04 (1b); projects and versions are retained (BR-13).\newline 5.~System saves the change and writes an audit entry (BR-20). \\
 Exceptions & 3a. Admin tries to demote, deactivate or delete own account: rejected\assume{}. \\
 Postcondition & User records updated; a deactivated or deleted user cannot log in. \\
 \bottomrule
@@ -632,6 +632,8 @@ FR-54 & Risk levels shall be labelled by code only (VL, L, M, H, VH) in the UI a
 FR-55 & Every user-facing string of the web app and the PDF shall come from a per-locale message catalogue (\texttt{th} shipped, the default). Adding a locale shall need no code or schema change. No language switch is shown while only \texttt{th} exists. & M & all \\
 FR-56 & Admin-maintained content (advice items) shall be stored per locale; \texttt{th} is required, other locales optional and fall back to \texttt{th}. Thai text may contain English terms. & M & 10, 11, 15 \\
 FR-57 & User-facing text shall not show specification codes (UC-, FR-, BR-, NFR-) or internal terms such as \emph{snapshot}; it says what happens in plain words. & S & all \\
+\rowcolor{grp}\multicolumn{4}{@{}l}{\textbf{\color{creBlue}Administration overview (v1.18)}}\\
+FR-58 & The admin area shall open on an overview of totals across all users: active accounts, accounts with a request in the last 15 minutes, non-deleted projects, non-deleted assessment versions with the average per project, and new accounts, projects and versions per month for the last 12 months. It shows no per-user or per-project figures (BR-21). & S & 14 \\
 \bottomrule
 \end{longtable}
 
@@ -700,7 +702,7 @@ ACCEPT & \thai{ยอมรับและติดตามอย่างใ�
 \subsection*{Audit log and admin access}
 \begin{description}[style=nextline,leftmargin=1.6cm,labelwidth=1.4cm,font=\bfseries\color{creBlue}]
 \item[BR-20] Every admin action is recorded in an append-only audit log: managing users (role change, deactivate, reactivate, delete), editing advice, editing RL thresholds, editing the $\RIC$/$\RIT$ tables, and requesting and downloading research exports. Each entry stores the time (UTC), the admin account, the action, the target (type and id), old and new values for changes, request id and IP address. The entry is written in the same transaction as the change, so no change happens without its entry. Entries cannot be edited or deleted through the application and are kept indefinitely\assume. If an admin account is later deleted (BR-13), its entries remain and show the account id.
-\item[BR-21] Admins cannot open, view or change other users' projects, versions, answers, results or reports in the application. For each user they see only the number of projects and the number of assessment versions (not deleted\assume). Users' assessment data reaches admins only through the pseudonymised research export (UC-18).
+\item[BR-21] Admins cannot open, view or change other users' projects, versions, answers, results or reports in the application. For each user they see only the number of projects and the number of assessment versions (not deleted\assume); the admin overview shows only totals across all users (FR-58). Users' assessment data reaches admins only through the pseudonymised research export (UC-18).
 \end{description}
 
 \subsection*{Dashboard and presentation (v1.13)}
@@ -909,6 +911,7 @@ FR-57&\cellcolor{hdr}\textcolor{creBlue}{$\bullet$}&\cellcolor{hdr}\textcolor{cr
 1.15 & 28 Nov 2026 & Limits after the 28 Nov review: an account may own at most 3 projects and a project at most 10 versions, both set in the environment (BR-27); soft-deleted ones do not count; decision 26 revised. A project nickname is unique per user among live projects, ignoring letter case; a deleted project frees it. \\
 1.16 & 29 Nov 2026 & Linking or unlinking Google needs the current password (UC-04 1c, 1d, 1g), as password change and account deletion already do; accounts without a password are unchanged. \\
 1.17 & 29 Nov 2026 & Admins are exempt from the project and version limits; the default is 36 versions per project, still set in the environment; the project default stays 3 (BR-27; decision 26). \\
+1.18 & 1 Dec 2026 & Admin overview: totals across all users, accounts active in the last 15 minutes and growth per month for 12 months (UC-14, FR-58, BR-21). \\
 \bottomrule
 \end{tabularx}
 
