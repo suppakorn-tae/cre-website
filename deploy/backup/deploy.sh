@@ -224,6 +224,8 @@ case ",${COMPOSE_PROFILES}," in
   *,backup,*)
     # db needs the pgbackrest binary for archive_command.
     export DB_IMAGE=cre-pgbackrest:local
+    # Built here, never in a registry: `pull` would fail on it.
+    export DB_PULL_POLICY=never
     # Commands that only read state skip the build (upgrade.sh polls ps).
     case "${1:-}" in
       ps | logs | top | images | port | config | ls | version) ;;
