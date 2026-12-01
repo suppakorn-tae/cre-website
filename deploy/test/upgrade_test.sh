@@ -365,6 +365,46 @@ mkdir -p "$srv/deploy/compose" && printf 'BACKUP_ENABLED=false\n' >"$srv/deploy/
 ds ps
 check "deploy.sh with deploy/compose/.env: dev as before" all '[ "$code" = 0 ]' '! grep -q compose.prod.yaml "$work/calls.log"'
 
+# 11. Help, --status, plain output and the menu.
+rm -f "$srv/deploy/compose/.env"
+up -- --help
+check "help: exit 0 and lists the options" all '[ "$code" = 0 ]' 'said "\-\-status"' 'said "\-\-no-color"' 'said "Exit codes"'
+up -- --status
+check "status: exit 0" [ "$code" = 0 ]
+check "status: versions and services" all 'said "Running now"' 'said "Previous"' 'said "Latest tag"' 'logged "^compose ps | .*ps -a"'
+check "status: changes nothing" all '! logged "checkout"' '! logged "^compose up"'
+check "piped output has no colour" [ -z "$(printf '%s' "$out" | tr -d '\n' | grep "$(printf '\033')")" ]
+
+# menu <keys>: run with no arguments on a pseudo-terminal, typing keys.
+menu() {
+  : >"$work/calls.log"
+  # shellcheck disable=SC2086 # $2 is an optional VAR=value word
+  out=$(cd "$srv" && printf '%b' "$1" | env -i PATH="$work/bin:$PATH" HOME="$work" CALLS="$work/calls.log" \
+    TERM=xterm UPGRADE_POLL=0 ${2:-NO_COLOR=} script -qec "sh deploy/upgrade.sh" /dev/null 2>&1)
+  code=$?
+}
+if command -v script >/dev/null 2>&1; then
+  menu 'q\n'
+  check "menu: opens with no arguments on a terminal" all '[ "$code" = 0 ]' 'said "CRE production upgrade"' 'said "Upgrade to another version"'
+  check "menu: colour on a terminal" said "$(printf '\033')\\["
+  check "menu: quit changes nothing" all '! logged "checkout"' '! logged "compose pull"'
+  menu 'q\n' NO_COLOR=1
+  check "menu: NO_COLOR turns colour off" [ -z "$(printf '%s' "$out" | grep "$(printf '\033')\\[3")" ]
+  before=$(cur_head)
+  menu '2\nv0.1.3\nn\nq\n'
+  check "menu: a version shows the plan, then asks" all 'said "Plan (dry run, nothing changed)"' 'said "Upgrade v0.1.2 -> v0.1.3 now?"'
+  check "menu: no keeps everything" all '[ "$(cur_head)" = "$before" ]' '! logged "compose pull"'
+  cp -p "$envf" "$work/env.keep"
+  grep -v '^NEW_REQUIRED=\|^NEW_SECRET=' "$work/env.keep" >"$envf"
+  menu '2\nv0.2.0\nn\nq\n'
+  check "menu: missing settings offer --add-missing, not the upgrade" all 'said "needs new settings"' '! said "v0.2.0 now?"' '! grep -q "^NEW_REQUIRED=" "$envf"'
+  cp -p "$work/env.keep" "$envf"
+  menu '2\nv0.1.3\ny\n'
+  check "menu: yes upgrades" all '[ "$code" = 0 ]' 'said "v0.1.3 is live"' '[ "$(cur_head)" = "$(commit_of v0.1.3)" ]'
+else
+  echo "skip menu tests: no script(1)"
+fi
+
 if [ "$fails" -gt 0 ]; then
   echo "$fails failed"
   exit 1
