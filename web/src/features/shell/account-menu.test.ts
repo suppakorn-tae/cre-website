@@ -11,7 +11,7 @@ describe('accountMenuLinks', () => {
     ]);
     expect(accountMenuLinks({ isAdmin: true }, '/dashboard').map((l) => [l.key, l.href])).toEqual([
       ['myAccount', '/account'],
-      ['admin', '/admin/users'],
+      ['admin', '/admin'],
     ]);
   });
 

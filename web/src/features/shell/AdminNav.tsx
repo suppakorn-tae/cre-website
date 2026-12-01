@@ -6,6 +6,7 @@ import {
   IconClipboardText,
   IconDownload,
   IconFileText,
+  IconLayoutDashboard,
   IconUsers,
   type Icon as TablerIcon,
 } from '@tabler/icons-react';
@@ -19,6 +20,7 @@ import { Icon } from '@/components/ui';
 import styles from './admin-nav.module.css';
 
 const ADMIN_NAV: { key: string; href: string; icon: TablerIcon }[] = [
+  { key: 'overview', href: '/admin', icon: IconLayoutDashboard },
   { key: 'users', href: '/admin/users', icon: IconUsers },
   { key: 'advice', href: '/admin/advice', icon: IconClipboardText },
   { key: 'thresholds', href: '/admin/thresholds', icon: IconChartBar },
@@ -28,6 +30,8 @@ const ADMIN_NAV: { key: string; href: string; icon: TablerIcon }[] = [
 ];
 
 function isActive(pathname: string, href: string) {
+  // The overview is the admin home: only /admin itself, not every admin page.
+  if (href === '/admin') return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 

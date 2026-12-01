@@ -24,6 +24,8 @@ type Querier interface {
 	AccountLockOwn(ctx context.Context, id uuid.UUID) (AccountLockOwnRow, error)
 	AccountSetOrganisation(ctx context.Context, arg AccountSetOrganisationParams) error
 	AccountSetOwnPassword(ctx context.Context, arg AccountSetOwnPasswordParams) error
+	// The accounts whose sessions the overview counts as active now.
+	AdminActiveAccountIDs(ctx context.Context) ([]uuid.UUID, error)
 	// The e-mail of the signed-in admin, '' when the account has none.
 	AdminAdviceAccountEmail(ctx context.Context, id uuid.UUID) (string, error)
 	AdminAdviceIndicatorExists(ctx context.Context, code string) (bool, error)
@@ -59,6 +61,13 @@ type Querier interface {
 	AdminLockImpactTables(ctx context.Context) ([]AdminLockImpactTablesRow, error)
 	// Locks the indicator row for the edit and returns its current thresholds.
 	AdminLockRlThreshold(ctx context.Context, code string) (AdminLockRlThresholdRow, error)
+	// The 12 calendar months (Asia/Bangkok) that end with the month of now,
+	// oldest first, with what was created in each and still counts.
+	AdminOverviewGrowth(ctx context.Context, now time.Time) ([]AdminOverviewGrowthRow, error)
+	// Admin overview (FR-58): totals across all users only, never per user or
+	// per project (BR-21). Live data only: active accounts, non-deleted
+	// projects, non-deleted versions of non-deleted projects.
+	AdminOverviewTotals(ctx context.Context) (AdminOverviewTotalsRow, error)
 	AdminSetRole(ctx context.Context, arg AdminSetRoleParams) error
 	// Deactivate or reactivate. Deleted accounts are never touched here.
 	AdminSetStatus(ctx context.Context, arg AdminSetStatusParams) error

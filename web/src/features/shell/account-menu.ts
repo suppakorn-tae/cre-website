@@ -11,7 +11,7 @@ export function accountMenuLinks(user: { isAdmin: boolean }, pathname: string): 
     { key: 'myAccount', href: '/account', current: pathname === '/account' },
   ];
   if (user.isAdmin) {
-    links.push({ key: 'admin', href: '/admin/users', current: pathname.startsWith('/admin') });
+    links.push({ key: 'admin', href: '/admin', current: pathname.startsWith('/admin') });
   }
   return links;
 }
