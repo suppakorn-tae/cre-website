@@ -203,7 +203,9 @@ Run commands on the server, from the repository root.
    deploy/upgrade.sh --dry-run v1.4.0
    ```
 
-   `deploy/upgrade.sh --help` lists every option.
+   `deploy/upgrade.sh --help` lists every option. `deploy/upgrade.sh --status` shows the running, previous and latest version and the services.
+
+   Or run `deploy/upgrade.sh` with no arguments to open the menu. It shows what runs now and offers upgrade to the latest version, pick a version, roll back, dry run, add missing settings and status. An upgrade from the menu prints this plan first and asks before it changes anything.
 
    Check: it prints the plan and exits 0. New required settings are listed with `STOP: add the required settings first`; add them before step 4 ([how](deploy-reference.md#new-settings-between-versions)).
 
@@ -223,7 +225,9 @@ Run commands on the server, from the repository root.
 
    The first upgrade to a version with the client-address fix (#359) recreates `private-net` and the containers on it, so expect a short outage ([details](deploy-reference.md#client-address-and-private-net)). If Compose refuses ("active endpoints"), run `deploy/backup/deploy.sh down` once, never with `-v`, then `deploy/upgrade.sh v1.4.0` again.
 
-   Check: it ends with `==> Done`, the previous and the new version, the four `IMAGE_DIGEST_*` lines, and exit code 0. Other exit codes: [upgrade.sh stops](#upgradesh-stops).
+   On a terminal the output has colour: `✓` done, `!` needs a look, `✗` failed. `NO_COLOR=1` or `--no-color` turns it off, and piped output (`| tee upgrade.log`) is always plain.
+
+   Check: it ends with `Done` (`==> Done` in plain output), the previous and the new version, the four `IMAGE_DIGEST_*` lines, and exit code 0. Other exit codes: [upgrade.sh stops](#upgradesh-stops).
 
 5. Verify from the server.
 
@@ -277,7 +281,7 @@ Needs: the last `upgrade.sh` run recorded it in `.env.upgrade`. Without that fil
    deploy/upgrade.sh --rollback
    ```
 
-   Check: it ends with `==> Done` and exit code 0.
+   Check: it ends with `Done` and exit code 0.
 
 3. Verify.
 

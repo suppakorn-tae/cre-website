@@ -1,18 +1,7 @@
 #!/bin/sh
 # Upgrade (or roll back) production to one release, in one command (IO-245).
-# Run on the server, from the repository clone:
-#
-#   deploy/upgrade.sh v1.4.0            upgrade to v1.4.0
-#   deploy/upgrade.sh --rollback        go back to the version that ran before
-#   deploy/upgrade.sh --dry-run v1.4.0  print the plan, change nothing
-#
-# Options:
-#   --dry-run       print the plan and the .env.prod changes; change nothing
-#                   (it still runs `git fetch --tags` to see the new tags)
-#   --rollback      deploy the version recorded by the last upgrade
-#   --add-missing   only append new required settings to .env.prod, then stop
-#   --force         go to a version that lacks migrations the checkout has
-#   --timeout SECS  how long to wait for healthy services (default 600)
+# Run on the server, from the repository clone. On a terminal, with no
+# arguments, it opens a menu; `deploy/upgrade.sh --help` lists every option.
 #
 # Steps: refuse a dirty checkout; fetch tags and check the version and its
 # four images; compare .env.prod with the version's env.prod.example; back up
@@ -26,9 +15,8 @@
 # Reads .env.prod from the repository root (ENV_FILE overrides) and always
 # runs deploy.sh with compose.prod.yaml, so no exports are needed. Only plain
 # KEY=value lines are read (no `export KEY=`; init-env.sh --check refuses them).
-# Run it inside tmux or screen, so a dropped SSH session does not stop it.
-# Exit codes: 0 done, 1 failed, 2 stopped for the operator (settings to fill),
-# 130 interrupted before up -d (state put back).
+# Output has colour on a terminal; NO_COLOR=1 or --no-color turns it off, and
+# piped output is always plain.
 #
 # The whole script runs inside main(): the shell has read it all before
 # `git checkout` replaces this file with the new version's copy.
@@ -47,14 +35,70 @@ oneshots="keys s3-init migrate"
 images="api worker migrate web"
 tag_re='^(v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?|[0-9a-f]{40})$'
 
-say() { printf 'upgrade: %s\n' "$*"; }
-step() { printf '\n==> %s\n' "$*"; }
+# ---------------------------------------------------------------- output
+
+# Colour and marks only on a terminal (https://no-color.org). Piped output,
+# as in logs and the tests, stays the plain "upgrade: ..." lines.
+setup_ui() {
+  if [ "${1:-}" != off ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ] && [ -t 1 ]; then
+    e=$(printf '\033')
+    B="${e}[1m" D="${e}[2m" R="${e}[31m" G="${e}[32m" Y="${e}[33m" C="${e}[36m" N="${e}[0m"
+    fancy=1 E="$R✗$N"
+  else
+    B='' D='' R='' G='' Y='' C='' N='' fancy=0 E=upgrade:
+  fi
+}
+setup_ui
+
+say() { if [ "$fancy" = 1 ]; then printf '  %s•%s %s\n' "$D" "$N" "$*"; else printf 'upgrade: %s\n' "$*"; fi; }
+ok() { if [ "$fancy" = 1 ]; then printf '  %s✓%s %s\n' "$G" "$N" "$*"; else printf 'upgrade: %s\n' "$*"; fi; }
+warn() { if [ "$fancy" = 1 ]; then printf '  %s!%s %s\n' "$Y" "$N" "$*"; else printf 'upgrade: %s\n' "$*"; fi; }
+step() {
+  if [ "$fancy" = 1 ]; then
+    printf '\n%s%s▸ %s%s\n' "$B" "$C" "$*" "$N"
+  else
+    printf '\n==> %s\n' "$*"
+  fi
+}
 die() {
-  printf 'upgrade: %s\n' "$*" >&2
+  if [ "$fancy" = 1 ]; then
+    printf '\n  %s✗ %s%s\n' "$R" "$*" "$N" >&2
+  else
+    printf 'upgrade: %s\n' "$*" >&2
+  fi
   exit 1
 }
 
-usage() { sed -n '2,31p' "$here/upgrade.sh" | sed 's/^# \{0,1\}//'; }
+usage() {
+  cat <<EOF
+${B}deploy/upgrade.sh${N} upgrades or rolls back production to one release.
+
+${B}Usage${N}
+  deploy/upgrade.sh                    open the menu (on a terminal)
+  deploy/upgrade.sh ${C}v1.4.0${N}             upgrade to v1.4.0
+  deploy/upgrade.sh --rollback         go back to the version that ran before
+  deploy/upgrade.sh --dry-run ${C}v1.4.0${N}   print the plan, change nothing
+  deploy/upgrade.sh --status           show the versions and the services
+
+${B}Options${N}
+  --dry-run       print the plan and the .env.prod changes; change nothing
+                  (it still runs \`git fetch --tags\` to see the new tags)
+  --rollback      deploy the version recorded by the last upgrade
+  --add-missing   only append new required settings to .env.prod, then stop
+  --force         go to a version that lacks migrations the checkout has
+  --timeout SECS  how long to wait for healthy services (default 600)
+  --status        print the running and previous version and \`ps\`, then stop
+  --menu          open the menu even with other output settings
+  --no-color      plain output (also NO_COLOR=1)
+  -h, --help      this help
+
+${B}Exit codes${N}
+  0 done, 1 failed, 2 stopped for the operator (settings to fill),
+  130 interrupted before up -d (state put back).
+
+Run it inside tmux or screen, so a dropped SSH session does not stop it.
+EOF
+}
 
 # Append a newline when the file does not end with one, so an appended line
 # is never glued onto the last value.
@@ -138,11 +182,11 @@ show() {
       *" $p "*) ;;
       *)
         printf '\n'
-        prose "$ex" "$p" | sed 's/^/    /'
+        prose "$ex" "$p" | sed "s/^/    $D/; s/$/$N/"
         done_paras="$done_paras $p"
         ;;
     esac
-    printf '    %s\n' "$(line "$ex" "$k")"
+    printf '    %s%s%s\n' "$B" "$(line "$ex" "$k")" "$N"
   done
 }
 
@@ -186,7 +230,7 @@ backup_env() {
   cp -p "$env_file" "$b" || die "cannot back up $env_file to $b"
   # Set only once the copy exists, so undo never restores from a missing file.
   backed_up=$b
-  say "backed up $(basename "$env_file") to $backed_up"
+  ok "backed up $(basename "$env_file") to $backed_up"
 }
 
 # append <example> <commented:0|1> <header> <keys...>
@@ -248,7 +292,7 @@ check_images() {
   elif docker manifest --help >/dev/null 2>&1; then
     how="docker manifest inspect"
   else
-    say "cannot look up images without buildx or docker manifest; pull will"
+    warn "cannot look up images without buildx or docker manifest; pull will"
     return 0
   fi
   missing=
@@ -260,7 +304,7 @@ check_images() {
   The release build may still be running or may have failed:
     gh run list --workflow release.yml --limit 3
   Or the registry login expired: docker login ghcr.io"
-  say "images for $tag found in $reg"
+  ok "images for $tag found in $reg"
 }
 
 # Poll compose until every service is healthy and the one-shot jobs exited 0.
@@ -298,15 +342,15 @@ EOF
       case " $seen " in *" $j "*) ;; *) pending="$pending $j(missing)" ;; esac
     done
     if [ -n "$failed" ]; then
-      say "failed:$failed"
+      warn "failed:$failed"
       return 1
     fi
     if [ -z "$pending" ]; then
-      say "all services healthy; keys, s3-init and migrate exited 0"
+      ok "all services healthy; keys, s3-init and migrate exited 0"
       return 0
     fi
     if [ "$(date +%s)" -ge "$deadline" ]; then
-      say "still not ready after ${timeout}s:$pending"
+      warn "still not ready after ${timeout}s:$pending"
       return 1
     fi
     say "waiting for:$pending"
@@ -317,7 +361,7 @@ EOF
 check_health() {
   base=$(env_get PUBLIC_BASE_URL "$env_file")
   if [ -z "$base" ]; then
-    say "PUBLIC_BASE_URL is empty; using the api container health check"
+    warn "PUBLIC_BASE_URL is empty; using the api container health check"
     ds exec -T api /usr/local/bin/api healthcheck https://api:4000/healthz
     return
   fi
@@ -325,20 +369,20 @@ check_health() {
   n=0
   while [ "$n" -lt 6 ]; do
     if curl -fsS --max-time 10 "$url" >/dev/null; then
-      say "$url answers 200"
+      ok "$url answers 200"
       return 0
     fi
     n=$((n + 1))
     sleep "$poll"
   done
-  say "$url did not answer 200"
+  warn "$url did not answer 200"
   return 1
 }
 
 fail_after_up() {
   cat >&2 <<EOF
 
-upgrade: $1. $to is deployed but not healthy.
+$E $1. $to is deployed but not healthy.
   Look:      deploy/backup/deploy.sh ps -a
              deploy/backup/deploy.sh logs --tail 50 <service>
   Roll back: deploy/upgrade.sh --rollback   (goes back to ${from:-the previous version})
@@ -371,7 +415,7 @@ previous_version() {
 # -------------------------------------------------------------------- main
 
 main() {
-  dry=0 rollback=0 add_missing=0 force=0 to=
+  dry=0 rollback=0 add_missing=0 force=0 to='' status_only=0 menu_only=0
   timeout=${UPGRADE_TIMEOUT:-600}
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -384,6 +428,9 @@ main() {
         timeout=$2
         shift
         ;;
+      --no-color) setup_ui off ;;
+      --status) status_only=1 ;;
+      --menu) menu_only=1 ;;
       -h | --help)
         usage
         exit 0
@@ -397,6 +444,14 @@ main() {
     shift
   done
   case "$timeout" in '' | *[!0-9]*) die "--timeout must be whole seconds" ;; esac
+  if [ "$status_only" = 1 ]; then
+    status
+    exit 0
+  fi
+  if [ "$menu_only" = 1 ]; then
+    menu
+    exit 0
+  fi
 
   [ -f "$env_file" ] || die "$env_file not found. Create it once with deploy/init-env.sh (deploy runbook, Secrets)."
   # The version that runs now: the last deploy in the log (what `up` really
@@ -409,7 +464,7 @@ main() {
     [ -z "$to" ] || die "--rollback takes no version; it uses the recorded one"
     to=$(previous_version "$from")
     [ -n "$to" ] || die "no previous version recorded in $state_file or $digest_file.log; give one: deploy/upgrade.sh vX.Y.Z"
-    say "rolling back from ${from:-?} to $to"
+    warn "rolling back from ${from:-?} to $to"
   fi
   [ -n "$to" ] || {
     usage >&2
@@ -422,7 +477,7 @@ main() {
   dirty=$(git -C "$root" status --porcelain --untracked-files=no)
   if [ -n "$dirty" ]; then
     cat >&2 <<EOF
-upgrade: the checkout has local changes:
+$E the checkout has local changes:
 $(printf '%s\n' "$dirty" | sed 's/^/    /')
   The new version's files must replace them. Settings belong in .env.prod.
   Keep the changes aside:  git stash push -m "before $to"   (git stash show -p to see them)
@@ -440,7 +495,7 @@ EOF
     die "unknown version $to: no such tag after git fetch --tags. Latest tags:
 $(git -C "$root" tag --sort=-v:refname | head -5 | sed 's/^/    /')"
   fi
-  say "$to is commit $commit (now at $old_head)"
+  ok "$to is commit $commit (now at $old_head)"
 
   # Forward-only migrations: going to a version that lacks a migration the
   # checkout has is not a rollback. This holds whatever the ancestry, so a
@@ -448,10 +503,10 @@ $(git -C "$root" tag --sort=-v:refname | head -5 | sed 's/^/    /')"
   if [ "$commit" != "$old_head" ]; then
     newer=$(git -C "$root" diff --name-only --diff-filter=A "$commit" "$old_head" -- backend/migrations)
     if [ -n "$newer" ]; then
-      printf 'upgrade: the checkout has migrations that %s lacks:\n%s\n' \
-        "$to" "$(printf '%s\n' "$newer" | sed 's/^/    /')" >&2
+      printf '%s the checkout has migrations that %s lacks:\n%s\n' \
+        "$E" "$to" "$(printf '%s\n' "$newer" | sed 's/^/    /')" >&2
       if [ "$force" = 1 ]; then
-        say "--force: going on. The database keeps the newer schema."
+        warn "--force: going on. The database keeps the newer schema."
       else
         cat >&2 <<EOF
   Migrations are forward only. If they ran, the old images may not work with
@@ -472,22 +527,22 @@ EOF
   git -C "$root" show "$commit:$example_path" >"$ex" 2>/dev/null ||
     die "$to has no $example_path"
   env_diff "$ex"
-  [ -z "$gone" ] || say "not in env.prod.example (no longer used, or added by hand), left as is: $gone"
+  [ -z "$gone" ] || warn "not in env.prod.example (no longer used, or added by hand), left as is: $gone"
   if [ -n "$opt" ]; then
     say "new optional settings in this version (defaults apply while commented):"
     # shellcheck disable=SC2086
     show "$ex" $opt
   fi
   if [ -n "$need" ]; then
-    say "new required settings in $to, missing from $(basename "$env_file"):"
+    warn "new required settings in $to, missing from $(basename "$env_file"):"
     # shellcheck disable=SC2086
     show "$ex" $need
   fi
-  [ -n "$need$opt$gone" ] || say "every setting of $to is in $(basename "$env_file")"
+  [ -n "$need$opt$gone" ] || ok "every setting of $to is in $(basename "$env_file")"
 
   if [ "$dry" = 1 ]; then
     step "Plan (dry run, nothing changed)"
-    [ -z "$need" ] || say "STOP: add the required settings first (deploy/upgrade.sh --add-missing $to)"
+    [ -z "$need" ] || warn "STOP: add the required settings first (deploy/upgrade.sh --add-missing $to)"
     [ -z "$opt" ] || say "append the optional settings above, commented"
     say "back up $(basename "$env_file"), set IMAGE_TAG ${from:-?} -> $to"
     say "git checkout $to"
@@ -508,14 +563,14 @@ EOF
       append_keys "$ex" 0 "added by upgrade.sh $to on $(date -u +%Y-%m-%d)" $need
       cat >&2 <<EOF
 
-upgrade: appended to $env_file: $need
+$E appended to $env_file: $need
   Generated secrets are filled in; replace every CHANGEME, then run
   bash deploy/init-env.sh --check $env_file and deploy/upgrade.sh $to again.
 EOF
     else
       cat >&2 <<EOF
 
-upgrade: stopped before any change. Add the settings above to $env_file
+$E stopped before any change. Add the settings above to $env_file
   (by hand, or deploy/upgrade.sh --add-missing $to appends them for you),
   then run deploy/upgrade.sh $to again.
 EOF
@@ -570,16 +625,16 @@ EOF
   if [ -n "$opt" ]; then
     # shellcheck disable=SC2086
     append_keys "$ex" 1 "added by upgrade.sh $to on $(date -u +%Y-%m-%d) (optional; defaults apply)" $opt
-    say "appended the optional settings, commented"
+    ok "appended the optional settings, commented"
   fi
   set_tag "$to"
-  say "IMAGE_TAG ${from:-?} -> $to"
+  ok "IMAGE_TAG ${from:-?} -> $to"
 
   git -C "$root" checkout --quiet "$commit" || {
     undo
     die "git checkout $to failed"
   }
-  say "checked out $to"
+  ok "checked out $to"
 
   step "Check $(basename "$env_file")"
   bash "$root/deploy/init-env.sh" --check "$env_file" || {
@@ -616,11 +671,173 @@ EOF
   check_health || fail_after_up "the health check failed"
 
   step "Done"
+  ok "${B}$to is live${N}"
   say "previous version: ${from:-?}"
   say "now running:      $to (commit $commit)"
-  grep '^IMAGE_DIGEST_' "$digest_file" | sed 's/^/    /'
+  grep '^IMAGE_DIGEST_' "$digest_file" | sed "s/^/    $D/; s/\$/$N/"
   say "go back with: deploy/upgrade.sh --rollback (to ${from:-?})"
 }
 
-main "$@"
+# ------------------------------------------------------------------ status
+
+# latest_tags <n>: the newest release tags, highest version first.
+latest_tags() {
+  git -C "$root" tag --list 'v[0-9]*' --sort=-v:refname | grep -E "$tag_re" | head -"$1"
+}
+
+status() {
+  [ -f "$env_file" ] || die "$env_file not found. Create it once with deploy/init-env.sh (deploy runbook, Secrets)."
+  cur=$(running_version)
+  prev=$(previous_version "$cur")
+  at=$(env_get UPGRADE_AT "$state_file")
+  latest=$(latest_tags 1)
+  step "Versions"
+  printf '  %-16s %s%s%s\n' "Running now" "$B" "${cur:-unknown}" "$N"
+  printf '  %-16s %s%s\n' "Previous" "${prev:-none recorded}" "${at:+  ${D}(upgraded $at)${N}}"
+  if [ -n "$latest" ] && [ "$latest" != "$cur" ]; then
+    printf '  %-16s %s%s%s  %s(new)%s\n' "Latest tag" "$G" "$latest" "$N" "$D" "$N"
+  else
+    printf '  %-16s %s\n' "Latest tag" "${latest:-none}"
+  fi
+  printf '  %-16s %s\n' "Registry" "$(env_get IMAGE_REGISTRY "$env_file")"
+  printf '  %-16s %s\n' "Settings" "$env_file"
+  step "Services"
+  ds ps -a || warn "could not list the services (is Docker running?)"
+}
+
+# -------------------------------------------------------------------- menu
+
+ask() { # ask <question>: yes only on y or yes
+  printf '\n  %s?%s %s %s[y/N]%s ' "$C" "$N" "$1" "$D" "$N"
+  read -r a || return 1
+  case "$a" in y | Y | yes | YES | Yes) return 0 ;; *) return 1 ;; esac
+}
+
+# pick_version: lists the newest tags and prints the chosen one, or nothing.
+pick_version() {
+  list=$(latest_tags 10)
+  [ -n "$list" ] || {
+    warn "no release tags found" >&2
+    return 0
+  }
+  {
+    printf '\n  %sNewest versions%s\n' "$B" "$N"
+    printf '%s\n' "$list" | awk -v c="$C" -v n="$N" -v cur="$cur" '
+      { printf "  %s%2d)%s %s%s\n", c, NR, n, $0, ($0 == cur ? "  (running now)" : "") }'
+    printf '\n  Number or version (Enter to go back): '
+  } >&2
+  read -r pick || return 0
+  case "$pick" in
+    '') ;;
+    *[!0-9]*) printf '%s' "$pick" ;;
+    *) printf '%s\n' "$list" | sed -n "${pick}p" ;;
+  esac
+}
+
+# go_upgrade <label> <version | --rollback>: show the plan, then do it on a yes.
+go_upgrade() {
+  label=$1
+  shift
+  if ! (main --dry-run "$@"); then
+    warn "the plan stopped; nothing changed"
+    return 0
+  fi
+  if [ -n "$(menu_need "$@")" ]; then
+    warn "this version needs new settings before it can run"
+    if ask "Append them to $(basename "$env_file") now (you fill in each CHANGEME)?"; then
+      (main --add-missing "$@") || true
+    fi
+    return 0
+  fi
+  ask "$label now?" || {
+    say "nothing changed"
+    return 0
+  }
+  main "$@"
+  exit $?
+}
+
+# menu_need [--rollback | <version>]: the required settings the target lacks.
+menu_need() {
+  t=$1
+  [ "$t" != --rollback ] || t=$(previous_version "$(running_version)")
+  c=$(commit_of "$t")
+  [ -n "$c" ] || return 0
+  ex=$(mktemp)
+  git -C "$root" show "$c:$example_path" >"$ex" 2>/dev/null || {
+    rm -f "$ex"
+    return 0
+  }
+  env_diff "$ex"
+  rm -f "$ex"
+  printf '%s' "$need"
+}
+
+menu() {
+  [ -f "$env_file" ] || die "$env_file not found. Create it once with deploy/init-env.sh (deploy runbook, Secrets)."
+  printf '\n  %s%sCRE production upgrade%s\n' "$B" "$C" "$N"
+  printf '  %schecking for new versions...%s' "$D" "$N"
+  if git -C "$root" fetch --quiet --tags 2>/dev/null; then
+    printf '\r\033[K'
+  else
+    printf '\r\033[K'
+    warn "git fetch --tags failed; showing the tags already here"
+  fi
+  while :; do
+    cur=$(running_version)
+    prev=$(previous_version "$cur")
+    latest=$(latest_tags 1)
+    printf '\n  %-14s %s%s%s\n' "Running now" "$B" "${cur:-unknown}" "$N"
+    printf '  %-14s %s\n' "Previous" "${prev:-none recorded}"
+    printf '  %-14s %s\n\n' "Latest tag" "${latest:-none}"
+    n=0 o_latest='' o_back=''
+    if [ -n "$latest" ] && [ "$latest" != "$cur" ]; then
+      n=$((n + 1)) o_latest=$n
+      printf '  %s%d)%s Upgrade to the latest version %s%s%s\n' "$C" "$n" "$N" "$G" "$latest" "$N"
+    fi
+    n=$((n + 1)) o_pick=$n
+    printf '  %s%d)%s Upgrade to another version\n' "$C" "$n" "$N"
+    if [ -n "$prev" ]; then
+      n=$((n + 1)) o_back=$n
+      printf '  %s%d)%s Roll back to %s\n' "$C" "$n" "$N" "$prev"
+    fi
+    n=$((n + 1)) o_dry=$n
+    printf '  %s%d)%s Dry run: show the plan, change nothing\n' "$C" "$n" "$N"
+    n=$((n + 1)) o_add=$n
+    printf '  %s%d)%s Add missing settings for a version\n' "$C" "$n" "$N"
+    n=$((n + 1)) o_status=$n
+    printf '  %s%d)%s Status: versions and services\n' "$C" "$n" "$N"
+    printf '  %sh)%s Help    %sq)%s Quit\n' "$C" "$N" "$C" "$N"
+    printf '\n  Choose: '
+    read -r choice || exit 0
+    case "$choice" in
+      q | Q | quit | exit) exit 0 ;;
+      h | H | help | '?') usage ;;
+      "$o_latest") [ -z "$o_latest" ] || go_upgrade "Upgrade ${cur:-?} -> $latest" "$latest" ;;
+      "$o_pick")
+        v=$(pick_version)
+        [ -z "$v" ] || go_upgrade "Upgrade ${cur:-?} -> $v" "$v"
+        ;;
+      "$o_back") [ -z "$o_back" ] || go_upgrade "Roll back ${cur:-?} -> $prev" --rollback ;;
+      "$o_dry")
+        v=$(pick_version)
+        [ -z "$v" ] || (main --dry-run "$v") || true
+        ;;
+      "$o_add")
+        v=$(pick_version)
+        [ -z "$v" ] || (main --add-missing "$v") || true
+        ;;
+      "$o_status") (status) || true ;;
+      '') ;;
+      *) warn "no option $choice" ;;
+    esac
+  done
+}
+
+# Menu with no arguments on a terminal; otherwise the command line.
+if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  menu
+else
+  main "$@"
+fi
 exit $?
