@@ -200,6 +200,81 @@ chmod 600 r_mode.env
 bash "$script" --check r_mode.env >r_mode.txt 2>&1
 t "check accepts mode 600" test $? -eq 0
 
+# 7c. EDGE_PROXY (IO-245): none by default, cloudflare on request, and in
+# cloudflare mode the Origin CA files are checked (paths only, never contents).
+t "template has EDGE_PROXY commented, so none is the default" bash -c '! grep -q "^EDGE_PROXY=" full.env && grep -q "^# EDGE_PROXY=none" full.env'
+bash "$script" --check full.env >/dev/null 2>&1
+t "check passes without EDGE_PROXY (an old .env.prod)" test $? -eq 0
+for mode in none NONE cloudflare Cloudflare; do
+  mk r_edge_ok.env "s/^# EDGE_PROXY=none/EDGE_PROXY=$mode/"
+  echo "CLOUDFLARE_ORIGIN_DIR=/nonexistent" >>r_edge_ok.env
+  bash "$script" --check r_edge_ok.env >r_edge_ok.txt 2>&1
+  case $mode in
+    none | NONE) t "check accepts EDGE_PROXY=$mode without any file" test $? -eq 0 ;;
+    *) t "check wants the origin files for EDGE_PROXY=$mode" grep -q "origin.pem is missing" r_edge_ok.txt ;;
+  esac
+done
+rule edge-typo "s/^# EDGE_PROXY=none/EDGE_PROXY=cloudflared/" "EDGE_PROXY is not none or cloudflare"
+
+# A real certificate and key, so the checks can tell them apart.
+mkdir -p cfo other
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=example.com \
+  -addext "subjectAltName=DNS:example.com,DNS:*.example.com" \
+  -keyout cfo/origin.key -out cfo/origin.pem >/dev/null 2>&1
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=other.test \
+  -keyout other/origin.key -out other/origin.pem >/dev/null 2>&1
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=example.com \
+  -addext "subjectAltName=DNS:example.com" -keyout other/old.key -out other/old.pem >/dev/null 2>&1
+chmod 600 cfo/origin.key other/origin.key
+mk r_cf.env "s/^# EDGE_PROXY=none/EDGE_PROXY=cloudflare/; s/^SITE_ADDRESS=.*/SITE_ADDRESS=example.com/"
+cf_check() { # cf_check <dir>: --check with that origin folder
+  { cat r_cf.env; echo "CLOUDFLARE_ORIGIN_DIR=$1"; } >r_cf_try.env
+  chmod 600 r_cf_try.env
+  bash "$script" --check r_cf_try.env >cf_chk.txt 2>&1
+}
+cf_check "$PWD/cfo"
+t "cloudflare: a matching certificate and key pass" test $? -eq 0
+cf_check cfo
+t "cloudflare: a relative folder is relative to deploy/compose, not here" grep -q "origin.pem is missing" cf_chk.txt
+cf_check "$PWD/cfo"
+t "cloudflare: CLOUDFLARE_ORIGIN_DIR in the env file is used" test $? -eq 0
+mkdir -p nokey && cp cfo/origin.pem nokey/
+cf_check "$PWD/nokey"
+t "cloudflare: a missing key fails" grep -q "origin.key is missing" cf_chk.txt
+mkdir -p nopem && cp cfo/origin.key nopem/
+cf_check "$PWD/nopem"
+t "cloudflare: a missing certificate fails" grep -q "origin.pem is missing" cf_chk.txt
+mkdir -p loose && cp cfo/origin.* loose/ && chmod 644 loose/origin.key
+cf_check "$PWD/loose"
+t "cloudflare: a key with mode 644 fails" grep -q "origin.key mode is 644" cf_chk.txt
+mkdir -p mix && cp cfo/origin.pem mix/ && cp other/origin.key mix/ && chmod 600 mix/origin.key
+cf_check "$PWD/mix"
+t "cloudflare: a key that is not the certificate's fails" grep -q "is not the key of" cf_chk.txt
+mkdir -p wrong && cp other/origin.* wrong/ && chmod 600 wrong/origin.key
+cf_check "$PWD/wrong"
+t "cloudflare: a certificate for another host fails" grep -q "does not cover example.com" cf_chk.txt
+mkdir -p junk && echo junk >junk/origin.pem && cp cfo/origin.key junk/
+cf_check "$PWD/junk"
+t "cloudflare: a file that is no certificate fails" grep -q "is not a PEM certificate" cf_chk.txt
+t "cloudflare: the check prints no key material" bash -c '! grep -q "PRIVATE KEY" cf_chk.txt'
+
+# --edge-proxy / INIT_EDGE_PROXY write the mode.
+rm -rf ed && mkdir ed
+bash "$script" --non-interactive --edge-proxy cloudflare --output ed/o.env >ed/out.txt 2>&1
+t "--edge-proxy cloudflare exits 0" test $? -eq 0
+t "--edge-proxy cloudflare writes EDGE_PROXY=cloudflare" test "$(get EDGE_PROXY ed/o.env)" = cloudflare
+t "--edge-proxy cloudflare keeps CLOUDFLARE_ORIGIN_DIR commented" bash -c '! grep -q "^CLOUDFLARE_ORIGIN_DIR=" ed/o.env && grep -q "^# CLOUDFLARE_ORIGIN_DIR=" ed/o.env'
+t "--edge-proxy cloudflare writes it once" test "$(grep -c '^EDGE_PROXY=' ed/o.env)" -eq 1
+bash "$script" --non-interactive --edge-proxy none --output ed/n.env >ed/out.txt 2>&1
+t "--edge-proxy none leaves the template line" bash -c '! grep -q "^EDGE_PROXY=" ed/n.env && grep -q "^# EDGE_PROXY=none" ed/n.env'
+env INIT_EDGE_PROXY=cloudflare bash "$script" --non-interactive --output ed/e.env >ed/out.txt 2>&1
+t "INIT_EDGE_PROXY=cloudflare writes the mode" test "$(get EDGE_PROXY ed/e.env)" = cloudflare
+bash "$script" --non-interactive --edge-proxy proxied --output ed/x.env >ed/out.txt 2>&1
+t "--edge-proxy refuses another value" test $? -eq 2
+t "--edge-proxy refusal writes no file" test ! -e ed/x.env
+env INIT_EDGE_PROXY=on bash "$script" --non-interactive --output ed/y.env >ed/out.txt 2>&1
+t "INIT_EDGE_PROXY refuses another value" test $? -eq 2
+
 # 8. unknown flag and missing file
 bash "$script" --nope >/dev/null 2>&1
 t "unknown flag fails" test $? -eq 2

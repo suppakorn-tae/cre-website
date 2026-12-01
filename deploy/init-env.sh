@@ -2,8 +2,8 @@
 # Write .env.prod from deploy/compose/env.prod.example for the first deploy.
 #
 #   deploy/init-env.sh [--domain D] [--acme-email E] [--registry R]
-#                      [--image-tag T] [--non-interactive] [--force]
-#                      [--output FILE] [--example FILE]
+#                      [--image-tag T] [--edge-proxy none|cloudflare]
+#                      [--non-interactive] [--force] [--output FILE] [--example FILE]
 #   deploy/init-env.sh --check [FILE]        (default .env.prod)
 #
 # Generates the random secrets, keeps the database passwords in step with
@@ -11,8 +11,10 @@
 # INIT_<KEY> from the environment, for example INIT_SMTP_PASSWORD). Values it
 # cannot get stay CHANGEME with --non-interactive or when no terminal is
 # attached. Secrets are never printed, never passed as arguments, and the
-# file is written with mode 600. --check lists problems by key name only and
-# exits 1 if it finds any.
+# file is written with mode 600. --edge-proxy cloudflare (or INIT_EDGE_PROXY)
+# writes EDGE_PROXY=cloudflare, for a site behind the Cloudflare proxy; the
+# default is none. --check lists problems by key name only and exits 1 if it
+# finds any; with EDGE_PROXY=cloudflare it also checks the Origin CA files.
 set -eu
 set +x
 umask 077
@@ -25,6 +27,7 @@ force=0
 interactive=1
 domain=${INIT_DOMAIN:-}
 check_file=
+edge=${INIT_EDGE_PROXY:-}
 
 die() {
   echo "init-env: $*" >&2
@@ -59,16 +62,26 @@ while [ $# -gt 0 ]; do
       export INIT_IMAGE_TAG=$2
       shift
       ;;
+    --edge-proxy)
+      need $# "$1"
+      case $2 in none | cloudflare) edge=$2 ;; *) die "--edge-proxy is none or cloudflare" ;; esac
+      shift
+      ;;
     --output) need $# "$1"; output=$2; shift ;;
     --example) need $# "$1"; example=$2; shift ;;
     -h | --help)
-      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
 done
+
+case $edge in
+  '' | none | cloudflare) ;;
+  *) die "INIT_EDGE_PROXY is none or cloudflare" ;;
+esac
 
 # deploy/backup/deploy.sh sources the env file in a shell, then compose reads
 # the exported variables. A value is therefore safe only if the shell leaves it
@@ -88,6 +101,50 @@ do_check() {
   local -a placeholders=() unsafe=()
   [ -f "$file" ] || die "no such file: $file"
 
+  fail() {
+    echo "FAIL $*"
+    bad=$((bad + 1))
+  }
+
+  # check_origin_files <CLOUDFLARE_ORIGIN_DIR value> <SITE_ADDRESS value>:
+  # origin.pem and origin.key exist, the key is private, they belong together,
+  # the certificate is valid and covers the site. Same default folder and same
+  # relative-path rule as compose.cloudflare.yaml. Prints paths, never contents.
+  check_origin_files() {
+    local dir=$1 host=$2 pem key kperm a b
+    [ -n "$dir" ] || dir=$here/../.cloudflare
+    case $dir in /*) ;; *) dir=$here/compose/$dir ;; esac
+    pem=$dir/origin.pem
+    key=$dir/origin.key
+    if [ ! -f "$pem" ]; then
+      fail "EDGE_PROXY=cloudflare: $pem is missing (the Origin CA certificate from the Cloudflare dashboard)"
+    fi
+    if [ ! -f "$key" ]; then
+      fail "EDGE_PROXY=cloudflare: $key is missing (the Origin CA private key from the Cloudflare dashboard)"
+    elif kperm=$(stat -c %a "$key" 2>/dev/null) || kperm=$(stat -f %Lp "$key" 2>/dev/null); then
+      case $kperm in
+        600 | 400) ;;
+        *) fail "$key mode is $kperm, want 600 or 400" ;;
+      esac
+    fi
+    [ -f "$pem" ] && [ -f "$key" ] && command -v openssl >/dev/null 2>&1 || return 0
+    if ! a=$(openssl x509 -in "$pem" -noout -pubkey 2>/dev/null | openssl sha256 2>/dev/null) || [ -z "$a" ] ||
+      ! openssl x509 -in "$pem" -noout >/dev/null 2>&1; then
+      fail "$pem is not a PEM certificate"
+      return 0
+    fi
+    if ! b=$(openssl pkey -in "$key" -pubout 2>/dev/null | openssl sha256 2>/dev/null) ||
+      ! openssl pkey -in "$key" -noout >/dev/null 2>&1; then
+      fail "$key is not a PEM private key"
+      return 0
+    fi
+    [ "$a" = "$b" ] || fail "$key is not the key of $pem"
+    openssl x509 -in "$pem" -noout -checkend 0 >/dev/null 2>&1 || fail "$pem has expired"
+    if [ -n "$host" ] && ! openssl x509 -in "$pem" -noout -checkhost "$host" 2>/dev/null | grep -q 'does match'; then
+      fail "$pem does not cover $host (SITE_ADDRESS); make the Origin CA certificate for that host name"
+    fi
+  }
+
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in '' | '#'*) continue ;; esac
     case $line in *=*) ;; *) continue ;; esac
@@ -97,11 +154,6 @@ do_check() {
     case $val in *CHANGEME*) placeholders+=("$key") ;; esac
     if unsafe_value "$val"; then unsafe+=("$key"); fi
   done <"$file"
-
-  fail() {
-    echo "FAIL $*"
-    bad=$((bad + 1))
-  }
 
   for k in ${placeholders[@]+"${placeholders[@]}"}; do
     fail "$k is still CHANGEME"
@@ -174,6 +226,15 @@ do_check() {
       *) [[ ${v[$k]} =~ ^([0-9]+[hms])+$|^[0-9]+d$ ]] || fail "$k is not a duration such as 30m, 12h or 7d" ;;
     esac
   done
+  # The proxy mode (IO-245): deploy.sh refuses any other value than none or
+  # cloudflare. Behind Cloudflare, Caddy needs the Origin CA certificate and
+  # key as files on the host; a missing or mismatched pair would only show as
+  # a Caddy that does not start, so look at them here.
+  case $(printf '%s' "${v[EDGE_PROXY]:-none}" | tr '[:upper:]' '[:lower:]') in
+    none) ;;
+    cloudflare) check_origin_files "${v[CLOUDFLARE_ORIGIN_DIR]:-}" "${v[SITE_ADDRESS]:-}" ;;
+    *) fail "EDGE_PROXY is not none or cloudflare" ;;
+  esac
   n=${#v[BACKUP_CIPHER_PASS]}
   if [ "$n" -gt 0 ] && [ "$n" -lt 16 ]; then fail "BACKUP_CIPHER_PASS is shorter than 16 characters"; fi
 
@@ -250,11 +311,22 @@ case $domain in
   *[!A-Za-z0-9.-]*) die "domain must be a bare host name such as example.com" ;;
 esac
 
+if [ -z "$edge" ] && [ "$interactive" -eq 1 ]; then
+  printf 'Behind the Cloudflare proxy (orange cloud)? [y/N]: ' >&2
+  IFS= read -r answer || answer=
+  case $answer in y | Y | yes | YES | Yes) edge=cloudflare ;; esac
+fi
+
 tmp=$(mktemp "${output}.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 pending=()
 
 while IFS= read -r line || [ -n "$line" ]; do
+  # The template's commented default becomes the chosen mode.
+  if [ "$line" = "# EDGE_PROXY=none" ] && [ "$edge" = cloudflare ]; then
+    echo "EDGE_PROXY=cloudflare" >>"$tmp"
+    continue
+  fi
   case $line in '' | '#'*)
     printf '%s\n' "$line" >>"$tmp"
     continue

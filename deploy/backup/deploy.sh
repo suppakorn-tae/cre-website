@@ -13,6 +13,8 @@
 #   COMPOSE_EXTRA=compose.prod.yaml deploy/backup/deploy.sh up -d
 #
 # PUBLIC_NET_IPV6=true in the env file adds compose.ipv6.yaml (IPv6 on public-net).
+# EDGE_PROXY=cloudflare adds compose.cloudflare.yaml (the site is behind the
+# Cloudflare proxy); any other value than none is refused.
 #
 # Env comes from ./.env (repo root) unless ENV_FILE is set. When neither
 # ./.env nor deploy/compose/.env exists but ./.env.prod does (the production
@@ -129,6 +131,20 @@ case "$(printf '%s' "${PUBLIC_NET_IPV6:-false}" | tr '[:upper:]' '[:lower:]')" i
         "IPv6 visitors may show the Docker gateway address. Set \"ip6tables\": true and" \
         "\"userland-proxy\": false in /etc/docker/daemon.json and restart Docker (docs/runbooks/deploy.md, Enable IPv6)." >&2
     fi
+    ;;
+esac
+
+# Who sits in front of Caddy (IO-245): EDGE_PROXY=none (the default; any DNS,
+# or Cloudflare with the proxy off) or cloudflare (the orange cloud: Origin CA
+# certificate, Authenticated Origin Pulls, Cloudflare's address ranges). Only
+# cloudflare adds a file; none renders exactly as without this setting. A typo
+# must not silently fall back to none, which would drop the trusted ranges.
+case "$(printf '%s' "${EDGE_PROXY:-none}" | tr '[:upper:]' '[:lower:]')" in
+  none | '') ;;
+  cloudflare) files="$files -f $cdir/compose.cloudflare.yaml" ;;
+  *)
+    echo "deploy.sh: EDGE_PROXY='${EDGE_PROXY}' is not none or cloudflare" >&2
+    exit 1
     ;;
 esac
 
