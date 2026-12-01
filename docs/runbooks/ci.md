@@ -90,7 +90,7 @@ flowchart LR
 | `web`       | `web/**`, `contracts/**`, `Makefile`, root package files, `.nvmrc`, `ci.yml` | ESLint, Prettier, typecheck, Vitest, `next build`                                                           |
 | `contracts` | `contracts/**`, `ci.yml`                                                     | Spectral lint of every OpenAPI root document (`--fail-severity=error`)                                      |
 | `codegen`   | Any `backend` or `web` trigger                                               | `make gen`, then fails if `git status --porcelain` shows anything                                           |
-| `deploy`    | `deploy/**`, `ci.yml`                                                        | shellcheck on every `deploy/**/*.sh`, then 12 shell test scripts (no Docker needed, they stub it)           |
+| `deploy`    | `deploy/**`, `ci.yml`                                                        | shellcheck on every `deploy/**/*.sh`, then 13 shell test scripts (no Docker needed, they stub it)           |
 | `ci-ok`     | Always, even when others fail                                                | Fails if any needed job failed or was cancelled. Skipped counts as passed                                   |
 
 Docs-only PRs trigger no area job, so `ci-ok` passes in seconds.

@@ -403,6 +403,8 @@ export ENV_FILE=.env.prod COMPOSE_EXTRA=compose.prod.yaml
    deploy/backup/deploy.sh pull --ignore-buildable
    ```
 
+   With backup on, `db` runs the backup image `cre-pgbackrest:local` that the wrapper just built. No registry has it, so the wrapper sets `DB_PULL_POLICY=never` and `pull` skips it.
+
    Check: the output lists `IMAGE_DIGEST_API`, `_WORKER`, `_MIGRATE` and `_WEB`, and the four `cre-*` images show `Pulled`. Errors: see [Troubleshooting](deploy.md#upgradesh-stops).
 
    `pull` writes `.env.digests` before the images download, so a pull that fails halfway leaves the new pin there: put the copy from step 1 back. After a good pull, `upgrade.sh` writes the version that ran before (the last `tag=` in `.env.digests.log`) to `.env.upgrade` (`UPGRADE_PREVIOUS`) for `--rollback`.

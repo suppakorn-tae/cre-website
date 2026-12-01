@@ -131,9 +131,14 @@ deploy/
 │   ├── Caddyfile             Dev proxy (local CA)
 │   ├── Caddyfile.prod        Production proxy, TLS and security headers
 │   └── env.prod.example      Production env template (dev template: .env.example)
-├── backup/                   pgBackRest container: scripts, restore check, metrics, tests
+├── backup/                   pgBackRest container, deploy.sh wrapper, restore check, metrics, tests
+├── logs/                     Host log setup (journald, optional forwarding)
+├── install.sh                Walkthrough to set up a new server (--manual prints the steps)
+├── check-docker.sh           Stops on a Docker or Compose that is too old
 ├── init-env.sh               Writes .env.prod for the first deploy
-└── test/                     Shell tests for the Caddyfiles and init-env.sh
+├── upgrade.sh                Upgrade or roll back to one release (a menu with no arguments)
+├── grant-admin.sh            Makes the first admin
+└── test/                     Shell tests for the scripts, Caddyfiles and compose files
 ```
 
 ## e2e
