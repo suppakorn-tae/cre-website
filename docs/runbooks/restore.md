@@ -100,7 +100,14 @@ A value of `-1` means never.
 
 Goal: every change up to the failure, including account deletions.
 
-1. Provision the host, restore `.env` from the secret store, check out the repo.
+1. Provision the host, restore `.env` (on a production host `.env.prod`) from the secret store, check out the repo. Put `IMAGE_TAG` in the env file (a release version such as `v1.4.0`).
+
+   On a production host leave `ENV_FILE` unset. With only `.env.prod` present, `deploy.sh` uses it and adds `compose.prod.yaml` by itself. If you set `ENV_FILE=.env.prod`, set `COMPOSE_EXTRA=compose.prod.yaml` too. Without that overlay Compose builds the app images from source instead of pulling them. Then pull them:
+
+   ```sh
+   deploy/backup/deploy.sh pull
+   ```
+
 2. Start everything except the app.
 
    ```sh
@@ -109,10 +116,18 @@ Goal: every change up to the failure, including account deletions.
 
    This also runs `keys`, which makes new internal passwords on an empty host, and `s3-init`, which makes the bucket and its users again.
 
-3. Restore into the (empty) `pgdata` volume with a one-off container. `db` is not started yet. The `backup` service mounts `pgdata` read only, so use `docker run` with the volume read-write. Build the image first with `deploy/backup/deploy.sh build backup`.
+   None of these services is on `egress-net`, so Compose has not made it yet. Step 3 needs it. Create it, and the volumes, without starting anything.
 
    ```sh
-   docker run --rm --env-file .env --network cre_egress-net \
+   deploy/backup/deploy.sh up --no-start --no-deps backup
+   ```
+
+   Check: `docker network ls` lists `cre_egress-net` (`<project>_egress-net`).
+
+3. Restore into the (empty) `pgdata` volume with a one-off container. Use the same env file as in step 1 (`--env-file .env.prod` on a production host). `docker run` keeps quotes in `KEY="value"` as part of the value, so remove them from that file first. `db` is not started yet. The `backup` service mounts `pgdata` read only, so use `docker run` with the volume read-write. Build the image first with `deploy/backup/deploy.sh build backup`.
+
+   ```sh
+   docker run --rm --env-file .env.prod --network cre_egress-net \
      -v cre_pgdata:/var/lib/postgresql \
      --entrypoint sh cre-pgbackrest:local -c '
        /opt/backup/render-config.sh /etc/pgbackrest/pgbackrest.conf &&
@@ -123,18 +138,30 @@ Goal: every change up to the failure, including account deletions.
 
    The default restore replays WAL to the end of the archive. The off-site endpoint must be reachable from this container. Use `--network <project>_egress-net` (replace `cre` with your Compose project name), or any network that reaches the endpoint.
 
-4. Start `backup` first, without its dependencies. `db` replays WAL through `backup` (`archive-get`), and `backup` normally waits for a healthy `db`, so a plain `up -d` deadlocks.
+4. Start `backup` first, without its dependencies. `db` replays WAL through `backup` (`archive-get`), and `backup` normally waits for a healthy `db`, so a plain `up -d` deadlocks. Then start `db` alone.
 
    ```sh
    deploy/backup/deploy.sh up -d --no-deps backup
+   deploy/backup/deploy.sh up -d --no-deps db
+   ```
+
+   Wait until replay ends. `db` reports healthy while it still replays, because it accepts read-only connections. If you run the full `up -d` now, `migrate` fails with `cannot execute INSERT in a read-only transaction` and `caddy` does not start.
+
+   ```sh
+   deploy/backup/deploy.sh exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select pg_is_in_recovery();"'
+   ```
+
+   Check: it prints `f`. While it prints `t`, follow the replay with `deploy/backup/deploy.sh logs --tail 5 db`. Each `restored log file` line is one WAL file. The end is the `max` of `wal archive min/max` in `deploy/backup/deploy.sh exec backup gosu postgres pgbackrest --stanza=cre info`. A WAL file name has 24 hex digits: timeline (8), log (8) and segment (8). Count a file as log × 256 + the last two digits, for example `000000010000001F00000006` is 0x1F × 256 + 0x06 = 7942. Replay ran at about 3 files per second in a drill, so 2,700 files took about 15 minutes.
+
+   Then start everything else.
+
+   ```sh
    deploy/backup/deploy.sh up -d
    ```
 
-   PostgreSQL replays WAL and opens.
+   Check: `deploy/backup/deploy.sh ps` shows `migrate` as `Exited (0)` and the other services `Up` or `healthy`.
 
-   Check: `select pg_is_in_recovery();` returns `f`.
-
-5. Restore `reports/` if the RustFS volume is lost (see [Reports](#reports-reports)).
+5. Restore `reports/` if the RustFS volume is lost (see [Reports](#reports-reports)). This is optional: a report whose file is missing is rendered again when the user opens it.
 6. A new timeline starts. Run `pgbackrest check`, then take a new full backup.
 
    ```sh
@@ -217,15 +244,30 @@ The automatic check restores the newest repo1 backup into `/scratch` on the back
 
 Files are copied nightly to `<BACKUP_S3_BUCKET>/reports-mirror/` with rclone `copy`. A deletion in the app does not delete the off-site copy. `exports/` is never copied.
 
-To restore, run this from a host that can reach both buckets.
+Since v0.1.8 a report whose file is missing is rendered again from the stored results when the user opens it, so a lost `reports/` prefix costs nothing but the render time. Restore it only to save that time.
+
+To restore, copy the mirror into the app bucket. The `backup` container has only the read-only `cre-mirror` key, so the write needs the `cre-app` key from the `keys` volume (`s3-init/app_access_key` and `s3-init/app_secret_key`). RustFS uses TLS from the internal CA, which `backup` already trusts. Replace `cre` with your Compose project name.
 
 ```sh
-rclone copy "DST:<BACKUP_S3_BUCKET>/reports-mirror" "SRC:<S3_BUCKET>/reports"
+deploy/backup/deploy.sh run --rm --no-deps -v cre_keys:/keys:ro --entrypoint sh backup -c '
+set -eu
+. /opt/backup/load-secrets.sh
+export RCLONE_CONFIG_OFF_TYPE=s3 RCLONE_CONFIG_OFF_PROVIDER=Other \
+  RCLONE_CONFIG_OFF_ENDPOINT="$BACKUP_S3_ENDPOINT" RCLONE_CONFIG_OFF_REGION="$BACKUP_S3_REGION" \
+  RCLONE_CONFIG_OFF_ACCESS_KEY_ID="$BACKUP_S3_KEY" RCLONE_CONFIG_OFF_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET" \
+  RCLONE_CONFIG_OFF_FORCE_PATH_STYLE=true \
+  RCLONE_CONFIG_APP_TYPE=s3 RCLONE_CONFIG_APP_PROVIDER=Other \
+  RCLONE_CONFIG_APP_ENDPOINT="$S3_ENDPOINT" \
+  RCLONE_CONFIG_APP_ACCESS_KEY_ID="$(cat /keys/s3-init/app_access_key)" \
+  RCLONE_CONFIG_APP_SECRET_ACCESS_KEY="$(cat /keys/s3-init/app_secret_key)" \
+  RCLONE_CONFIG_APP_FORCE_PATH_STYLE=true
+rclone copy "OFF:${BACKUP_S3_BUCKET}/reports-mirror" "APP:${S3_BUCKET}/reports" --stats-one-line -v
+'
 ```
 
-`DST` and `SRC` are defined by `RCLONE_CONFIG_*` env variables as in `deploy/backup/reports-mirror.sh` (swap source and destination).
+`OFF` is the off-site mirror and `APP` is RustFS (not the `SRC` and `DST` of `deploy/backup/reports-mirror.sh`). Add `--dry-run` to rclone first to see what it would copy. `rclone copy` never deletes, so running it twice is safe.
 
-Check: the files are back in the `reports/` prefix of the app bucket.
+Check: `rclone size "APP:${S3_BUCKET}/reports"` in the same container matches `rclone size "OFF:${BACKUP_S3_BUCKET}/reports-mirror"`. An empty mirror on a new host is normal if the nightly 03:00 copy has not run yet (`/var/lib/backup/reports_mirror_last_success` is missing).
 
 ## Deleted accounts
 
