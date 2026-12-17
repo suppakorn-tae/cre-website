@@ -78,6 +78,7 @@ var covered = map[string]route{
 	"GET /admin/exports/{}/download": {
 		access: accessAdmin, path: static("/admin/exports/0193a5c2-7b1e-4c3a-9d4f-2a6b8e1f5c70/download"),
 	},
+	"GET /admin/overview":      {access: accessAdmin},
 	"GET /admin/impact-tables": {access: accessAdmin},
 	"PUT /admin/impact-tables": {access: accessAdmin, body: `{"ri_c":[]}`},
 	"GET /admin/rl-thresholds": {access: accessAdmin},
