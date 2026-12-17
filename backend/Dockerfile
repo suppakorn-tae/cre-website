@@ -4,7 +4,7 @@
 # Targets: api, worker, migrate. Migrations and PDF fonts are embedded in
 # the binaries, so the runtime images carry nothing but the binary.
 
-FROM golang:1.27.4-alpine3.23 AS build
+FROM golang:1.27.5-alpine3.24 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
 
