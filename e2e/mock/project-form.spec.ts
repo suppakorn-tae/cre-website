@@ -61,8 +61,9 @@ test.describe('project form', () => {
     );
     await slider.scrollIntoViewIfNeeded();
     const track = (await page.locator('span.touch-none').boundingBox())!;
-    // Drag onto a point 1 % away from the tick: it lands on the tick.
-    const at = (pct: number) => track.x + 10 + ((track.width - 20) * pct) / 100;
+    // Drag onto a point 1 % away from the tick: it lands on the tick. Radix maps the
+    // pointer over the whole track width, so the helper does too (no thumb inset).
+    const at = (pct: number) => track.x + (track.width * pct) / 100;
     const y = track.y + track.height / 2;
     await page.mouse.move(at(0), y);
     await page.mouse.down();
