@@ -49,10 +49,11 @@ GitHub must show which teammate is responsible for each commit and PR, not a gen
 
 ## Pull requests
 
-- Title = squash commit header + issue key: `<type>(<scope>): <summary> (IO-<n>)`.
+- Title = squash commit header + issue key: `<type>(<scope>): <summary> (IO-<n>)`. A PR comes from a Linear issue (`IO-<n>`) or, when Linear is not available, a GitHub issue (`#<n>`).
 - The title must match:
-  `^(feat|fix|refactor|perf|test|docs|build|ci|chore|revert)\([a-z0-9-]+\)!?: [a-z].{3,68} \(IO-\d+\)$`
-- Example: `feat(projects): add soft delete with version cascade (IO-40)`.
+  `^(feat|fix|refactor|perf|test|docs|build|ci|chore|revert)\([a-z0-9-]+\)!?: [a-z].{3,68} \((IO-\d+|#\d+)\)$`
+- Examples: `feat(projects): add soft delete with version cascade (IO-40)`, `fix(reports): render the report again when its file is missing (#373)`.
+- From a GitHub issue use `gh-<n>` in the branch (`fix/gh-373-reports-rebuild-missing-file`), `Refs: #<n>` in commits and `Closes #<n>` in the PR body.
 - Body: use the pull request template.
 - Open a draft PR after the first commit.
 
@@ -93,7 +94,7 @@ Toolchain versions come from the repo: `backend/go.mod`, `.nvmrc` and `packageMa
 
 - Dependabot opens PRs only for security fixes, of any size (patch, minor or major, as the fix requires). There are no weekly version updates and no routine bumps: if it works, it works. `open-pull-requests-limit: 0` turns version updates off; security updates keep their own cap.
 - Covered: Go, npm and GitHub Actions, one grouped security PR per ecosystem. Docker base images are not covered by Dependabot security updates, so they are not configured.
-- Titles look like `chore(web): bump the npm group across 1 directory with 2 updates`. The `pr-title` check accepts them without `(IO-n)`; type, scope and lowercase are still checked. Human PRs always need `(IO-n)`.
+- Titles look like `chore(web): bump the npm group across 1 directory with 2 updates`. The `pr-title` check accepts them without an issue key; type, scope and lowercase are still checked. Human PRs always need `(IO-n)` or `(#n)`.
 - Review: a reviewer agent or a human checks that CI is green and reads the changelog and breaking changes of the fix, especially majors, because the stack is fixed (AGENTS.md). If a major cannot be taken, close the PR and open an issue for a manual fix. Do not add `ignore` rules to `.github/dependabot.yml`: they also block security fixes.
 - Merge: squash merge when CI is green. Changes to `.github/dependabot.yml` or `.github/workflows/` are hotspots and need a human.
 
