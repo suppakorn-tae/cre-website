@@ -286,8 +286,12 @@ func TestRequestReusesDoneReportWhenNothingChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.finish(t, first)
+	e.files[jobs.ObjectKey(jobs.KindReport, first)] = "%PDF"
 	if again, err := e.svc.Request(ctx, e.owner, e.project, v); err != nil || again != first {
 		t.Fatalf("repeat: id = %v err = %v, want %v", again, err, first)
+	}
+	if len(e.rec.sent) != 1 {
+		t.Fatalf("sent = %v, want one enqueue", e.rec.sent)
 	}
 }
 
@@ -305,5 +309,74 @@ func TestDownloadReplacedReportIsExpired(t *testing.T) {
 	}
 	if _, err := e.svc.Download(ctx, e.owner, id); !errors.Is(err, reports.ErrExpired) {
 		t.Fatalf("err = %v, want ErrExpired", err)
+	}
+}
+
+// The file of a done report can be lost (a new storage volume after a
+// restore, an object deleted by hand). Nothing else changed, but the report
+// cannot be downloaded, so asking again renders it again instead of handing
+// back the dead job.
+func TestRequestRendersAgainWhenFileMissing(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	v := e.submitted(t)
+	first, err := e.svc.Request(ctx, e.owner, e.project, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.finish(t, first) // done, and the store has no file
+
+	second, err := e.svc.Request(ctx, e.owner, e.project, v)
+	if err != nil || second == first {
+		t.Fatalf("id = %v err = %v, want a new job", second, err)
+	}
+	if len(e.rec.sent) != 2 || e.rec.sent[1] != "report "+second.String()+" "+queue.Reports {
+		t.Fatalf("sent = %v, want the new job enqueued", e.rec.sent)
+	}
+	// The new job is the current one while it renders.
+	if again, err := e.svc.Request(ctx, e.owner, e.project, v); err != nil || again != second {
+		t.Fatalf("repeat: id = %v err = %v, want %v", again, err, second)
+	}
+	if len(e.rec.sent) != 2 {
+		t.Fatalf("sent = %v, want no third enqueue", e.rec.sent)
+	}
+
+	// Once it is done and its file is stored, it stays the current report.
+	e.finish(t, second)
+	e.files[jobs.ObjectKey(jobs.KindReport, second)] = "%PDF"
+	if again, err := e.svc.Request(ctx, e.owner, e.project, v); err != nil || again != second {
+		t.Fatalf("after render: id = %v err = %v, want %v", again, err, second)
+	}
+}
+
+// failingStore reports a storage error that is not "not found".
+type failingStore struct{}
+
+func (failingStore) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("storage unreachable")
+}
+
+// A storage outage must not look like a lost file: no new job is made, so a
+// healthy report is never rendered again because storage was down.
+func TestRequestStorageErrorMakesNoJob(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	v := e.submitted(t)
+	first, err := e.svc.Request(ctx, e.owner, e.project, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.finish(t, first)
+
+	svc := reports.New(e.pool, e.pool, jobs.New(e.pool, enq{e.rec}), failingStore{}, nil)
+	if id, err := svc.Request(ctx, e.owner, e.project, v); err == nil {
+		t.Fatalf("id = %v, want the storage error", id)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM report_job`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || len(e.rec.sent) != 1 {
+		t.Fatalf("report jobs = %d, sent = %v, want 1 and 1", n, e.rec.sent)
 	}
 }

@@ -62,8 +62,9 @@ func New(db dal.DBTX, begin dal.Beginner, j Jobs, store Store, log *slog.Logger)
 }
 
 // Request returns the version's current report job, or creates one when there
-// is none or what the PDF shows changed since the latest one was asked for
-// (one current PDF per version, architecture decisions v2.14). The previous
+// is none, what the PDF shows changed since the latest one was asked for, or
+// the file of a done report is gone from storage (one current PDF per
+// version, architecture decisions v2.14). The previous
 // done job keeps its file until the new one is done; the worker then deletes
 // it. The version must belong to the requester's project and not be deleted
 // (ErrNotFound) and be submitted (ErrNotSubmitted).
@@ -93,8 +94,16 @@ func (s *Service) Request(ctx context.Context, requester, projectID, versionID u
 		switch {
 		case err == nil:
 			if isCurrent(cur, v.SubmissionNo) {
-				job = jobs.Job{ID: cur.ID}
-				return nil
+				ready, err := s.fileReady(ctx, cur.ID, cur.Status)
+				if err != nil {
+					return err
+				}
+				if ready {
+					job = jobs.Job{ID: cur.ID}
+					return nil
+				}
+				s.log.WarnContext(ctx, "report file is missing; rendering the report again",
+					"job_id", cur.ID, "version_id", versionID)
 			}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("reports: find job: %w", err)
@@ -122,6 +131,27 @@ func (s *Service) Request(ctx context.Context, requester, projectID, versionID u
 		}
 	}
 	return job.ID, nil
+}
+
+// fileReady reports whether a current job can still be handed back. A queued
+// or running job has no file yet, so it always can. A done job can only when
+// its file is in storage; when the file is gone (a new storage volume after a
+// restore, an object removed by hand) the job is dead and the report is
+// rendered again from the stored results. Any storage error other than "not
+// found" is returned: an outage must not start renders of healthy reports.
+func (s *Service) fileReady(ctx context.Context, id uuid.UUID, status sqlc.JobStatus) (bool, error) {
+	if status != sqlc.JobStatusDone {
+		return true, nil
+	}
+	body, err := s.store.Get(ctx, jobs.ObjectKey(jobs.KindReport, id))
+	if errors.Is(err, s3.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reports: check file: %w", err)
+	}
+	_ = body.Close()
+	return true, nil
 }
 
 // isCurrent reports whether the latest live job still shows what the version
