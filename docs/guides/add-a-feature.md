@@ -293,7 +293,7 @@ Check: a spec fails without your change and passes with it. Never skip a failing
 
    Check: `corepack pnpm exec commitlint --from origin/main` is silent.
 
-3. Push and open a **draft** PR after the first commit. Title: `<type>(<scope>): <summary> (IO-<n>)`. Fill the [PR template](../../.github/pull_request_template.md).
+3. Push and open a **draft** PR after the first commit. Title: `<type>(<scope>): <summary> (IO-<n>)`, or `(#<n>)` when the work comes from a GitHub issue ([Pull requests](../../CONTRIBUTING.md#pull-requests)). Fill the [PR template](../../.github/pull_request_template.md).
 4. Rebase on `main` (never merge it into your branch), mark the PR ready, move the issue to In Review.
 5. Answer review in new commits. A reviewer who did not write the code squash-merges when CI is green. Contract, migration, router, deploy and workflow changes need a human merge ([merge rules](../../CONTRIBUTING.md#merge-rules)).
 
