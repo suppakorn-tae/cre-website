@@ -55,13 +55,13 @@ Skip step 4 if you only use way B or D2. Skip step 6 if you only use way B, D or
 
    Check: `corepack pnpm -v` prints the version named in `package.json`.
 
-3. Install Go 1.27 or newer ([go.dev/dl](https://go.dev/dl/)). `backend/go.mod` names the exact toolchain (`toolchain go1.27.4`); Go downloads it the first time you run a command in `backend/`.
+3. Install Go 1.27 or newer ([go.dev/dl](https://go.dev/dl/)). `backend/go.mod` names the exact toolchain (`toolchain go1.27.5`); Go downloads it the first time you run a command in `backend/`.
 
    ```sh
    cd backend && go version && cd ..
    ```
 
-   Check: it prints `go version go1.27.4` or the newer toolchain `go.mod` names.
+   Check: it prints `go version go1.27.5` or the newer toolchain `go.mod` names.
 
 4. Install Docker Engine 28 or newer with Compose 2.32 or newer. Older ones fail while they copy the secret files into the containers.
 
